@@ -65,12 +65,7 @@ npm run dist      # build an installer for your computer (into dist/)
 
 ## Making a release (for maintainers)
 
-Push a version tag and GitHub builds the Windows, Mac and Linux installers automatically and attaches them to a Release:
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
+On GitHub, go to **Releases → Draft a new release**, type a new tag like `v1.0.0` (target: `main`), and press **Publish release**. GitHub then builds the Windows, Mac and Linux installers (about 10 minutes) and attaches them to that release.
 
 The web version deploys to GitHub Pages from `main` once you set **Settings → Pages → Source: GitHub Actions**.
 
