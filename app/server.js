@@ -23,7 +23,7 @@ const MIME = {
 };
 
 // Only these folders are reachable from the network.
-const PUBLIC_DIRS = ['remote', 'shared', 'assets'];
+const PUBLIC_DIRS = ['remote', 'shared', 'assets', 'vendor'];
 
 // Actions a phone may send. (No replacing/creating whole projects from the network.)
 const REMOTE_ACTIONS = new Set([

@@ -18,6 +18,20 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 const userDir = () => app.getPath('userData');
+
+// "Software graphics" mode: draws with the CPU when the graphics card/driver can't run WebGL.
+let bootSettings = {};
+try { bootSettings = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')); } catch (e) { bootSettings = {}; }
+if (bootSettings.softwareGL) {
+  app.commandLine.appendSwitch('use-angle', 'swiftshader');
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+}
+function setSoftwareGL(on) {
+  settings.softwareGL = !!on;
+  saveSettings();
+  app.relaunch();
+  app.exit(0);
+}
 const AUTOSAVE = () => path.join(userDir(), 'autosave.smartlights.json');
 const SETTINGS = () => path.join(userDir(), 'settings.json');
 
@@ -28,6 +42,7 @@ let remote = null;
 let settings = {};
 let projectPath = null;
 let dirty = false;
+let gpuRetryAsked = false;
 
 // ---------------- settings ----------------
 function loadJSON(file) {
@@ -43,6 +58,7 @@ function loadSettings() {
     remotePin: String(Math.floor(1000 + Math.random() * 9000)),
     outputDisplayId: null,
     lastProjectPath: null,
+    softwareGL: false,
   }, loadJSON(SETTINGS()) || {});
   saveSettings();
 }
@@ -331,6 +347,20 @@ function initIPC() {
   ipcMain.handle('project:current', () => ({ path: projectPath }));
   ipcMain.handle('remote:get', () => remoteInfo());
   ipcMain.handle('remote:set', (e, opts) => setRemote(opts));
+  // A window could not start WebGL: retry once in software graphics mode.
+  ipcMain.on('gpu-failed', () => {
+    if (settings.softwareGL || gpuRetryAsked) return;
+    gpuRetryAsked = true;
+    const r = dialog.showMessageBoxSync(control, {
+      type: 'warning',
+      buttons: ['Restart in software mode', 'Not now'],
+      defaultId: 0,
+      title: 'Graphics problem',
+      message: 'Your graphics card could not start the 3D graphics (WebGL).',
+      detail: 'SmartLights can restart using "software graphics". It works on every computer but is slower. You can switch back any time in the Help menu.',
+    });
+    if (r === 0) setSoftwareGL(true);
+  });
   ipcMain.handle('open-external', (e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
 }
 
@@ -380,6 +410,7 @@ function buildMenu() {
       label: 'Help',
       submenu: [
         { label: 'How to use SmartLights', click: () => sendCommand('help') },
+        { label: 'Use software graphics (if the picture is black)', type: 'checkbox', checked: !!settings.softwareGL, click: (item) => setSoftwareGL(item.checked) },
         { label: 'SmartLights on GitHub', click: () => shell.openExternal('https://github.com/xbyxr9/smartlights') },
       ],
     },

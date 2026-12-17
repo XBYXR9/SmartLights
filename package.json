@@ -27,7 +27,8 @@
   },
   "devDependencies": {
     "electron": "^45.0.0",
-    "electron-builder": "^26.0.0"
+    "electron-builder": "^26.0.0",
+    "three": "^0.187.0"
   },
   "build": {
     "appId": "io.github.xbyxr9.smartlights",

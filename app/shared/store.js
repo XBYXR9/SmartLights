@@ -73,6 +73,9 @@
       editOnOutput: false,
       outputAspect: 16 / 9,
       audioGain: 1,
+      glow: 0.5,
+      glowSize: 0.4,
+      quality: 'high',
       autoplay: { enabled: false, interval: 20 },
     };
   }
@@ -85,6 +88,9 @@
     g.crossfade = clamp(num(g.crossfade, 0.8), 0, 5);
     g.outputAspect = clamp(num(g.outputAspect, 16 / 9), 0.2, 6);
     g.audioGain = clamp(num(g.audioGain, 1), 0, 5);
+    g.glow = clamp(num(g.glow, 0.7), 0, 3);
+    g.glowSize = clamp(num(g.glowSize, 0.4), 0, 1);
+    g.quality = ['low', 'high', 'ultra'].includes(g.quality) ? g.quality : 'high';
     g.autoplay = Object.assign({ enabled: false, interval: 20 }, g.autoplay || {});
     g.autoplay.interval = clamp(num(g.autoplay.interval, 20), 2, 3600);
     g.blackout = !!g.blackout;

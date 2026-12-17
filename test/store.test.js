@@ -71,7 +71,7 @@ test('normalizeProject repairs junk input', () => {
 
 test('every effect has a valid schema with defaults', () => {
   for (const fx of FX.list) {
-    assert.ok(fx.id && fx.name && typeof fx.draw === 'function', fx.id);
+    assert.ok(fx.id && fx.name && (typeof fx.draw === 'function' || typeof fx.glsl === 'string'), fx.id);
     for (const p of fx.params) {
       assert.ok(p.key && p.label && p.type, fx.id + '.' + p.key);
       if (p.type === 'range') assert.ok(p.default >= p.min && p.default <= p.max, fx.id + '.' + p.key);

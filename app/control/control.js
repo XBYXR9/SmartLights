@@ -74,6 +74,11 @@
     setVal('#g-brightness', g.brightness);
     setVal('#g-speed', g.speed);
     setVal('#audio-gain', g.audioGain);
+    setVal('#glow', g.glow);
+    setVal('#glow-size', g.glowSize);
+    $('#glow-val').textContent = g.glow ? g.glow.toFixed(2) : 'off';
+    $('#glow-size-val').textContent = g.glowSize.toFixed(2);
+    if (document.activeElement !== $('#quality')) $('#quality').value = g.quality;
     $('#gain-val').textContent = g.audioGain.toFixed(1) + '×';
     $('#btn-blackout').classList.toggle('on', g.blackout);
     $('#btn-blackout').textContent = g.blackout ? 'BLACKED OUT' : 'BLACKOUT';
@@ -96,6 +101,9 @@
   $('#g-brightness').addEventListener('input', (e) => dispatch({ type: 'global:update', changes: { brightness: +e.target.value } }));
   $('#g-speed').addEventListener('input', (e) => dispatch({ type: 'global:update', changes: { speed: +e.target.value } }));
   $('#btn-blackout').addEventListener('click', toggleBlackout);
+  $('#glow').addEventListener('input', (e) => dispatch({ type: 'global:update', changes: { glow: +e.target.value } }));
+  $('#glow-size').addEventListener('input', (e) => dispatch({ type: 'global:update', changes: { glowSize: +e.target.value } }));
+  $('#quality').addEventListener('change', (e) => dispatch({ type: 'global:update', changes: { quality: e.target.value } }));
   function toggleBlackout() { dispatch({ type: 'global:update', changes: { blackout: !state.global.blackout } }); }
   $('#btn-undo').addEventListener('click', () => dispatch({ type: 'undo' }));
   $('#btn-redo').addEventListener('click', () => dispatch({ type: 'redo' }));
@@ -289,6 +297,7 @@
     }
     inspector = { id: s.id, effect: s.effect, testPattern: tp };
     root.innerHTML = '';
+    for (const th of thumbs) if (th.dispose) th.dispose();
     thumbs.length = 0;
 
     // --- title

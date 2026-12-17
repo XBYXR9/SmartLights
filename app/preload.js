@@ -38,4 +38,5 @@ contextBridge.exposeInMainWorld('slapi', {
     onChange: on('remote:changed'),
   },
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  gpuFailed: () => ipcRenderer.send('gpu-failed'),
 });

@@ -110,63 +110,6 @@
     return mix(list[i % n], list[(i + 1) % n], x - i);
   }
 
-  // ---------- classic "doom style" fire simulation (shared by fire + fireplace) ----------
-  const FIRE_RGB = [
-    [7, 7, 7], [31, 7, 7], [47, 15, 7], [71, 15, 7], [87, 23, 7], [103, 31, 7], [119, 31, 7], [143, 39, 7],
-    [159, 47, 7], [175, 63, 7], [191, 71, 7], [199, 71, 7], [223, 79, 7], [223, 87, 7], [223, 87, 7], [215, 95, 7],
-    [215, 95, 7], [215, 103, 15], [207, 111, 15], [207, 119, 15], [207, 127, 15], [207, 135, 23], [199, 135, 23],
-    [199, 143, 23], [199, 151, 31], [191, 159, 31], [191, 159, 31], [191, 167, 39], [191, 167, 39], [191, 175, 47],
-    [183, 175, 47], [183, 183, 47], [183, 183, 55], [207, 207, 111], [223, 223, 159], [239, 239, 199], [255, 255, 255],
-  ];
-  function firePalette(kind) {
-    return FIRE_RGB.map(([r, g, b], i) => {
-      const a = i === 0 ? 0 : Math.min(255, i * 22);
-      switch (kind) {
-        case 'blue': return [b, g, r, a];
-        case 'green': return [g, r, b, a];
-        case 'purple': return [r, b, Math.min(255, g + r * 0.6) | 0, a];
-        default: return [r, g, b, a];
-      }
-    });
-  }
-  function fireSim(state, cols, rows, intensity, height, steps, palette) {
-    if (!state.fire || state.fire.cols !== cols || state.fire.rows !== rows) {
-      const c = makeCanvas(cols, rows);
-      state.fire = { cols, rows, buf: new Float32Array(cols * (rows + 2)), canvas: c, img: c.getContext('2d').createImageData(cols, rows) };
-    }
-    const f = state.fire;
-    const { buf } = f;
-    const top = 36;
-    const R = rows + 2;
-    // cooling per row so flames reach about `height` of the area
-    const cool = (top / Math.max(1, clamp(height, 0.05, 1) * rows)) * 0.9;
-    for (let s = 0; s < steps; s++) {
-      // hot, flickering fuel in the two bottom rows
-      for (let x = 0; x < cols; x++) {
-        const hot = Math.random() < 0.55 ? top * 1.25 : top * 0.35;
-        buf[(R - 1) * cols + x] = hot * intensity;
-        buf[(R - 2) * cols + x] = buf[(R - 2) * cols + x] * 0.5 + hot * intensity * 0.5;
-      }
-      // each pixel = average of the pixels below it, minus some cooling
-      for (let y = 0; y < R - 2; y++) {
-        const row = y * cols, b1 = (y + 1) * cols, b2 = (y + 2) * cols;
-        for (let x = 0; x < cols; x++) {
-          const xl = x > 0 ? x - 1 : x, xr = x < cols - 1 ? x + 1 : x;
-          const v = (buf[b1 + xl] + buf[b1 + x] + buf[b1 + xr] + buf[b2 + x]) * 0.25 - cool * (0.4 + Math.random() * 1.2);
-          buf[row + x] = v > 0 ? v : 0;
-        }
-      }
-    }
-    const data = f.img.data;
-    for (let i = 0; i < cols * rows; i++) {
-      const c = palette[Math.min(top, buf[i] | 0)];
-      const o = i * 4;
-      data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = c[3];
-    }
-    f.canvas.getContext('2d').putImageData(f.img, 0, 0);
-    return f.canvas;
-  }
-
   function makeCanvas(w, h) {
     if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
     const c = document.createElement('canvas');
@@ -197,315 +140,6 @@
   // =====================================================================
   const list = [];
   const def = (e) => { list.push(e); return e; };
-
-  // ---- Neon grid (the classic projection mapping look) ----
-  def({
-    id: 'grid', name: 'Neon Grid', category: 'Lines',
-    params: [
-      P.color('color', 'Line color', '#47b8ff'),
-      P.range('cols', 'Columns', 1, 40, 1, 12),
-      P.range('rows', 'Rows', 1, 40, 1, 6),
-      P.range('lineWidth', 'Line width', 0.5, 10, 0.5, 2),
-      P.range('glow', 'Glow', 0, 1, 0.05, 0.7),
-      P.bool('border', 'Outer border', true),
-      P.select('anim', 'Animation', [
-        { value: 'none', label: 'None' },
-        { value: 'sweepX', label: 'Sweep across' },
-        { value: 'sweepY', label: 'Sweep down' },
-        { value: 'cells', label: 'Flashing cells' },
-        { value: 'breathe', label: 'Breathe' },
-        { value: 'build', label: 'Draw on' },
-      ], 'sweepX'),
-      P.color('accent', 'Accent color', '#ffffff'),
-    ],
-    draw(ctx, w, h, t, p) {
-      const s = Math.max(w, h) / 600;
-      const lw = p.lineWidth * s;
-      const cols = Math.round(p.cols), rows = Math.round(p.rows);
-      let build = 1;
-      if (p.anim === 'build') build = clamp(fract(t * 0.25) * 1.4, 0, 1);
-
-      if (p.anim === 'cells') {
-        for (let i = 0; i < cols; i++) {
-          for (let j = 0; j < rows; j++) {
-            const ph = hash(i * 31 + j * 17);
-            const a = Math.pow(Math.max(0, Math.sin(t * (0.8 + ph) + ph * TAU)), 12);
-            if (a < 0.02) continue;
-            ctx.fillStyle = rgba(p.accent, a * 0.55);
-            ctx.fillRect((i / cols) * w, (j / rows) * h, w / cols, h / rows);
-          }
-        }
-      }
-
-      ctx.beginPath();
-      const i0 = p.border ? 0 : 1;
-      for (let i = i0; i <= cols - (p.border ? 0 : 1); i++) {
-        const x = clamp((i / cols) * w, lw / 2, w - lw / 2);
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, h * build);
-      }
-      for (let j = i0; j <= rows - (p.border ? 0 : 1); j++) {
-        const y = clamp((j / rows) * h, lw / 2, h - lw / 2);
-        ctx.moveTo(0, y);
-        ctx.lineTo(w * build, y);
-      }
-      let color = p.color;
-      if (p.anim === 'breathe') {
-        ctx.globalAlpha = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 2));
-      }
-      neonStroke(ctx, color, lw, p.glow);
-      ctx.globalAlpha = 1;
-
-      if (p.anim === 'sweepX' || p.anim === 'sweepY') {
-        const horiz = p.anim === 'sweepX';
-        const len = horiz ? w : h;
-        const pos = fract(t * 0.35) * len * 1.6 - len * 0.3;
-        const band = len * 0.18;
-        const g = horiz
-          ? ctx.createLinearGradient(pos - band, 0, pos + band, 0)
-          : ctx.createLinearGradient(0, pos - band, 0, pos + band);
-        g.addColorStop(0, rgba(p.accent, 0));
-        g.addColorStop(0.5, rgba(p.accent, 1));
-        g.addColorStop(1, rgba(p.accent, 0));
-        ctx.globalCompositeOperation = 'source-atop';
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, w, h);
-        ctx.globalCompositeOperation = 'source-over';
-      }
-    },
-  });
-
-  // ---- Outline chase ----
-  def({
-    id: 'chase', name: 'Outline Chase', category: 'Lines',
-    params: [
-      P.color('color', 'Color', '#ff2a6d'),
-      P.color('color2', 'Base color', '#3a0a1a'),
-      P.range('lineWidth', 'Thickness', 1, 40, 1, 8),
-      P.range('segments', 'Dashes', 2, 60, 1, 14),
-      P.range('glow', 'Glow', 0, 1, 0.05, 0.8),
-      P.bool('inner', 'Inner frame', true),
-    ],
-    draw(ctx, w, h, t, p) {
-      const s = Math.max(w, h) / 600;
-      const lw = p.lineWidth * s;
-      const frames = p.inner ? [0, 1] : [0];
-      for (const k of frames) {
-        const inset = lw / 2 + k * lw * 3;
-        if (inset * 2 >= Math.min(w, h)) continue;
-        const pw = w - inset * 2, ph = h - inset * 2;
-        const perim = 2 * (pw + ph);
-        const seg = perim / (Math.round(p.segments) * 2);
-        ctx.beginPath();
-        ctx.rect(inset, inset, pw, ph);
-        ctx.setLineDash([]);
-        ctx.strokeStyle = p.color2;
-        ctx.lineWidth = lw;
-        ctx.stroke();
-        ctx.setLineDash([seg, seg]);
-        ctx.lineDashOffset = (k ? 1 : -1) * t * perim * 0.08;
-        neonStroke(ctx, p.color, lw, p.glow);
-      }
-      ctx.setLineDash([]);
-    },
-  });
-
-  // ---- Solid color ----
-  def({
-    id: 'solid', name: 'Solid Color', category: 'Color',
-    params: [P.color('color', 'Color', '#ffffff')],
-    draw(ctx, w, h, t, p) {
-      ctx.fillStyle = p.color;
-      ctx.fillRect(0, 0, w, h);
-    },
-  });
-
-  // ---- Moving gradient ----
-  def({
-    id: 'gradient', name: 'Gradient Flow', category: 'Color',
-    params: [
-      P.color('c1', 'Color 1', '#ff0080'),
-      P.color('c2', 'Color 2', '#7928ca'),
-      P.color('c3', 'Color 3', '#00d4ff'),
-      P.range('angle', 'Angle', 0, 360, 1, 30),
-      P.range('flow', 'Flow speed', 0, 2, 0.05, 0.3),
-    ],
-    draw(ctx, w, h, t, p) {
-      const L = Math.hypot(w, h);
-      ctx.save();
-      ctx.translate(w / 2, h / 2);
-      ctx.rotate((p.angle * Math.PI) / 180);
-      const off = fract(t * p.flow * 0.25) * L;
-      for (let k = -2; k <= 1; k++) {
-        const x0 = k * L + off - L / 2;
-        const g = ctx.createLinearGradient(x0, 0, x0 + L, 0);
-        g.addColorStop(0, p.c1);
-        g.addColorStop(0.333, p.c2);
-        g.addColorStop(0.666, p.c3);
-        g.addColorStop(1, p.c1);
-        ctx.fillStyle = g;
-        ctx.fillRect(x0, -L, L + 1, L * 2);
-      }
-      ctx.restore();
-    },
-  });
-
-  // ---- Rainbow ----
-  def({
-    id: 'rainbow', name: 'Rainbow', category: 'Color',
-    params: [
-      P.select('dir', 'Direction', [
-        { value: 'h', label: 'Horizontal' }, { value: 'v', label: 'Vertical' },
-        { value: 'd', label: 'Diagonal' }, { value: 'r', label: 'Radial' }, { value: 'all', label: 'Whole surface' },
-      ], 'h'),
-      P.range('scale', 'Repeats', 0.2, 6, 0.1, 1),
-      P.range('sat', 'Saturation', 0, 100, 1, 100),
-      P.range('light', 'Lightness', 10, 90, 1, 50),
-    ],
-    draw(ctx, w, h, t, p) {
-      const base = t * 60;
-      if (p.dir === 'all') {
-        ctx.fillStyle = hsl(base, p.sat, p.light);
-        ctx.fillRect(0, 0, w, h);
-        return;
-      }
-      if (p.dir === 'r') {
-        const R = Math.hypot(w, h) / 2;
-        const n = 60;
-        for (let i = n; i > 0; i--) {
-          ctx.beginPath();
-          ctx.arc(w / 2, h / 2, (i / n) * R, 0, TAU);
-          ctx.fillStyle = hsl(base - (i / n) * 360 * p.scale, p.sat, p.light);
-          ctx.fill();
-        }
-        return;
-      }
-      const n = 120;
-      ctx.save();
-      let len = w;
-      if (p.dir === 'v') { len = h; }
-      if (p.dir === 'd') {
-        len = Math.hypot(w, h);
-        ctx.translate(w / 2, h / 2);
-        ctx.rotate(Math.PI / 4);
-        ctx.translate(-len / 2, -len / 2);
-      }
-      const step = len / n;
-      for (let i = 0; i < n; i++) {
-        ctx.fillStyle = hsl(base + (i / n) * 360 * p.scale, p.sat, p.light);
-        if (p.dir === 'v') ctx.fillRect(0, i * step, w, step + 1);
-        else if (p.dir === 'd') ctx.fillRect(i * step, 0, step + 1, len);
-        else ctx.fillRect(i * step, 0, step + 1, h);
-      }
-      ctx.restore();
-    },
-  });
-
-  // ---- Pulse / breathe ----
-  def({
-    id: 'pulse', name: 'Pulse', category: 'Color',
-    params: [
-      P.color('c1', 'Color', '#ff1744'),
-      P.color('c2', 'Second color', '#000000'),
-      P.range('rate', 'Pulses / second', 0.1, 4, 0.05, 0.8),
-      P.select('wave', 'Shape', [
-        { value: 'sine', label: 'Smooth' }, { value: 'heart', label: 'Heartbeat' }, { value: 'saw', label: 'Fade out' },
-      ], 'sine'),
-      P.bool('beat', 'Pulse to the music', false),
-    ],
-    draw(ctx, w, h, t, p, env) {
-      let v;
-      if (p.beat && env.audio && env.audio.level > 0.01) {
-        v = clamp(env.audio.beat * 0.8 + env.audio.level * 0.6, 0, 1);
-      } else {
-        const x = fract(t * p.rate);
-        if (p.wave === 'heart') v = Math.max(Math.exp(-Math.pow((x - 0.1) * 18, 2)), 0.7 * Math.exp(-Math.pow((x - 0.3) * 18, 2)));
-        else if (p.wave === 'saw') v = 1 - x;
-        else v = 0.5 - 0.5 * Math.cos(x * TAU);
-      }
-      ctx.fillStyle = mix(p.c2, p.c1, v);
-      ctx.fillRect(0, 0, w, h);
-    },
-  });
-
-  // ---- Strobe ----
-  def({
-    id: 'strobe', name: 'Strobe', category: 'Color',
-    params: [
-      P.color('color', 'Color', '#ffffff'),
-      P.range('rate', 'Flashes / second', 0.5, 20, 0.5, 6),
-      P.range('duty', 'Flash length', 0.05, 0.9, 0.05, 0.2),
-      P.bool('random', 'Random colors', false),
-    ],
-    draw(ctx, w, h, t, p) {
-      const x = t * p.rate;
-      if (fract(x) > p.duty) return;
-      ctx.fillStyle = p.random ? hsl(hash(Math.floor(x)) * 360, 100, 55) : p.color;
-      ctx.fillRect(0, 0, w, h);
-    },
-  });
-
-  // ---- Scanner bar ----
-  def({
-    id: 'scanner', name: 'Scanner', category: 'Lines',
-    params: [
-      P.color('color', 'Color', '#00ffc8'),
-      P.select('dir', 'Direction', [{ value: 'h', label: 'Left / right' }, { value: 'v', label: 'Up / down' }], 'h'),
-      P.range('size', 'Bar size', 0.02, 0.5, 0.01, 0.08),
-      P.bool('bounce', 'Bounce', true),
-      P.range('trail', 'Trail', 0, 1, 0.05, 0.6),
-      P.range('bars', 'Bars', 1, 6, 1, 1),
-    ],
-    draw(ctx, w, h, t, p) {
-      const horiz = p.dir === 'h';
-      const len = horiz ? w : h;
-      const cross = horiz ? h : w;
-      const size = p.size * len;
-      const nb = Math.round(p.bars);
-      for (let b = 0; b < nb; b++) {
-        const ph = t * 0.5 + b / nb;
-        const trailN = Math.round(p.trail * 10);
-        for (let k = trailN; k >= 0; k--) {
-          const tt = ph - k * 0.012;
-          let x = p.bounce ? 1 - Math.abs(1 - 2 * fract(tt)) : fract(tt);
-          const pos = x * (len + size) - size;
-          const a = k === 0 ? 1 : (1 - k / (trailN + 1)) * 0.35;
-          const g = horiz ? ctx.createLinearGradient(pos, 0, pos + size, 0) : ctx.createLinearGradient(0, pos, 0, pos + size);
-          g.addColorStop(0, rgba(p.color, 0));
-          g.addColorStop(0.5, rgba(p.color, a));
-          g.addColorStop(1, rgba(p.color, 0));
-          ctx.fillStyle = g;
-          if (horiz) ctx.fillRect(pos, 0, size, cross);
-          else ctx.fillRect(0, pos, cross, size);
-        }
-      }
-    },
-  });
-
-  // ---- Candy cane stripes ----
-  def({
-    id: 'stripes', name: 'Candy Stripes', category: 'Holiday',
-    params: [
-      P.color('c1', 'Stripe color', '#ff1a2e'),
-      P.color('c2', 'Second color', '#ffffff'),
-      P.range('width', 'Stripe width', 0.02, 0.5, 0.01, 0.08),
-      P.range('angle', 'Angle', -80, 80, 1, 45),
-      P.range('flow', 'Move speed', -2, 2, 0.05, 0.3),
-    ],
-    draw(ctx, w, h, t, p) {
-      const L = Math.hypot(w, h);
-      const sw = p.width * Math.max(w, h);
-      ctx.fillStyle = p.c2;
-      ctx.fillRect(0, 0, w, h);
-      ctx.save();
-      ctx.translate(w / 2, h / 2);
-      ctx.rotate((p.angle * Math.PI) / 180);
-      const off = (t * p.flow * sw * 2) % (sw * 2);
-      ctx.fillStyle = p.c1;
-      for (let x = -L - sw * 2 + off; x < L; x += sw * 2) ctx.fillRect(x, -L, sw, L * 2);
-      ctx.restore();
-    },
-  });
 
   // ---- Christmas string lights ----
   def({
@@ -567,224 +201,6 @@
           ctx.fill();
         }
       }
-    },
-  });
-
-  // ---- Snow ----
-  def({
-    id: 'snow', name: 'Snowfall', category: 'Holiday',
-    params: [
-      P.range('amount', 'Amount', 20, 1000, 10, 250),
-      P.range('size', 'Flake size', 0.3, 4, 0.1, 1),
-      P.range('wind', 'Wind', -3, 3, 0.1, 0.4),
-      P.color('color', 'Color', '#ffffff'),
-      P.color('bg', 'Sky color', '#000000'),
-      P.bool('ground', 'Snow on the ground', true),
-    ],
-    draw(ctx, w, h, t, p, env) {
-      const st = env.state;
-      const n = Math.round(p.amount);
-      if (!st.flakes || st.flakes.length !== n) {
-        const R = rng(12345);
-        st.flakes = Array.from({ length: n }, () => ({ x: R(), y: R(), z: 0.3 + R() * 0.7, ph: R() * TAU }));
-      }
-      if (p.bg !== '#000000') { ctx.fillStyle = p.bg; ctx.fillRect(0, 0, w, h); }
-      const s = Math.max(w, h) / 600;
-      ctx.fillStyle = p.color;
-      for (const f of st.flakes) {
-        f.y += env.dt * 0.08 * (0.4 + f.z);
-        f.x += env.dt * (p.wind * 0.05 * f.z + Math.sin(t * 1.3 + f.ph) * 0.01);
-        if (f.y > 1.02) { f.y = -0.02; f.x = Math.random(); }
-        if (f.x > 1.02) f.x -= 1.04; else if (f.x < -0.02) f.x += 1.04;
-        const r = (0.8 + f.z * 2.2) * s * p.size;
-        ctx.globalAlpha = 0.35 + f.z * 0.65;
-        ctx.beginPath();
-        ctx.arc(f.x * w, f.y * h, r, 0, TAU);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-      if (p.ground) {
-        ctx.beginPath();
-        ctx.moveTo(0, h);
-        for (let x = 0; x <= w; x += w / 30) ctx.lineTo(x, h - h * (0.06 + 0.025 * Math.sin(x / w * 9) + 0.015 * Math.sin(x / w * 23)));
-        ctx.lineTo(w, h);
-        ctx.closePath();
-        ctx.fillStyle = p.color;
-        ctx.fill();
-      }
-    },
-  });
-
-  // ---- Fire ----
-  def({
-    id: 'fire', name: 'Fire', category: 'Nature',
-    params: [
-      P.range('intensity', 'Intensity', 0, 1, 0.01, 1),
-      P.range('height', 'Flame height', 0.1, 1, 0.01, 0.6),
-      P.select('palette', 'Color', [
-        { value: 'classic', label: 'Classic' }, { value: 'blue', label: 'Blue' },
-        { value: 'green', label: 'Green' }, { value: 'purple', label: 'Purple' },
-      ], 'classic'),
-      P.range('detail', 'Detail', 40, 200, 4, 96),
-    ],
-    draw(ctx, w, h, t, p, env) {
-      const st = env.state;
-      if (st.pal !== p.palette) { st.palette = firePalette(p.palette); st.pal = p.palette; }
-      const cols = Math.round(p.detail);
-      const rows = clamp(Math.round((cols * h) / w), 16, 160);
-      st.acc = (st.acc || 0) + env.dt * 30;
-      const steps = Math.min(4, Math.floor(st.acc));
-      st.acc -= steps;
-      const c = fireSim(st, cols, rows, p.intensity, p.height, steps, st.palette);
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(c, 0, 0, w, h);
-    },
-  });
-
-  // ---- Fireplace ----
-  def({
-    id: 'fireplace', name: 'Fireplace', category: 'Holiday',
-    params: [
-      P.color('brick', 'Brick color', '#8f3a22'),
-      P.color('mortar', 'Mortar color', '#2b1b14'),
-      P.range('brickRows', 'Brick rows', 4, 30, 1, 12),
-      P.range('openW', 'Opening width', 0.2, 0.9, 0.01, 0.55),
-      P.range('openH', 'Opening height', 0.2, 0.9, 0.01, 0.6),
-      P.range('intensity', 'Fire', 0, 1, 0.01, 1),
-      P.bool('stockings', 'Stockings', true),
-      P.bool('mantel', 'Mantel', true),
-    ],
-    draw(ctx, w, h, t, p, env) {
-      const st = env.state;
-      if (!st.palette) st.palette = firePalette('classic');
-      // bricks are cached; only redrawn when size/params change
-      const key = [w, h, p.brick, p.mortar, p.brickRows].join('|');
-      if (st.brickKey !== key) {
-        st.brickKey = key;
-        st.bricks = makeCanvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
-        const b = st.bricks.getContext('2d');
-        b.fillStyle = p.mortar;
-        b.fillRect(0, 0, w, h);
-        const rows = Math.round(p.brickRows);
-        const bh = h / rows, bw = bh * 2.2, gap = Math.max(1, bh * 0.1);
-        const R = rng(99);
-        for (let j = 0; j < rows; j++) {
-          const off = j % 2 ? bw / 2 : 0;
-          for (let x = -off; x < w; x += bw) {
-            const v = 0.75 + R() * 0.4;
-            const c = rgb(p.brick);
-            b.fillStyle = `rgb(${clamp(c[0] * v, 0, 255) | 0},${clamp(c[1] * v, 0, 255) | 0},${clamp(c[2] * v, 0, 255) | 0})`;
-            b.fillRect(x + gap / 2, j * bh + gap / 2, bw - gap, bh - gap);
-          }
-        }
-      }
-      ctx.drawImage(st.bricks, 0, 0, w, h);
-
-      const ow = w * p.openW, oh = h * p.openH;
-      const ox = (w - ow) / 2, oy = h - oh;
-      // opening with arch
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(ox, h);
-      ctx.lineTo(ox, oy + ow * 0.2);
-      ctx.quadraticCurveTo(w / 2, oy - ow * 0.08, ox + ow, oy + ow * 0.2);
-      ctx.lineTo(ox + ow, h);
-      ctx.closePath();
-      ctx.fillStyle = '#050201';
-      ctx.fill();
-      ctx.clip();
-      st.acc = (st.acc || 0) + env.dt * 30;
-      const steps = Math.min(4, Math.floor(st.acc));
-      st.acc -= steps;
-      const cols = 64, rows = clamp(Math.round((cols * oh) / ow), 16, 120);
-      const fire = fireSim(st, cols, rows, p.intensity, 0.75, steps, st.palette);
-      ctx.drawImage(fire, ox, oy + oh * 0.05, ow, oh * 0.95);
-      // logs
-      ctx.fillStyle = '#3b2314';
-      const lh = oh * 0.07;
-      ctx.fillRect(ox + ow * 0.18, h - lh * 1.6, ow * 0.64, lh);
-      ctx.fillStyle = '#4a2c18';
-      ctx.fillRect(ox + ow * 0.25, h - lh * 2.4, ow * 0.5, lh);
-      ctx.restore();
-
-      // warm flicker on bricks
-      const flick = 0.55 + 0.25 * Math.sin(t * 13) * Math.sin(t * 7.3) + 0.15 * Math.sin(t * 23);
-      const g = ctx.createRadialGradient(w / 2, h, 0, w / 2, h, Math.max(w, h) * 0.75);
-      g.addColorStop(0, `rgba(255,140,40,${0.35 * flick * p.intensity})`);
-      g.addColorStop(1, 'rgba(255,140,40,0)');
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-      ctx.globalCompositeOperation = 'source-over';
-
-      if (p.mantel) {
-        const my = oy - h * 0.12;
-        ctx.fillStyle = '#e8e0d4';
-        ctx.fillRect(0, Math.max(0, my), w, h * 0.05);
-        ctx.fillStyle = 'rgba(0,0,0,0.35)';
-        ctx.fillRect(0, Math.max(0, my) + h * 0.05, w, h * 0.012);
-        if (p.stockings) {
-          const colors = ['#d4202a', '#1d8a3a', '#d4202a'];
-          for (let i = 0; i < 3; i++) {
-            const sx = w * (0.25 + i * 0.25);
-            const sy = Math.max(0, my) + h * 0.05;
-            const sw = w * 0.055, sh = h * 0.16;
-            const sway = Math.sin(t * 1.2 + i) * sw * 0.05;
-            ctx.save();
-            ctx.translate(sx + sway, sy);
-            ctx.fillStyle = colors[i];
-            ctx.beginPath();
-            ctx.moveTo(-sw / 2, sh * 0.15);
-            ctx.lineTo(-sw / 2, sh * 0.8);
-            ctx.quadraticCurveTo(-sw / 2, sh, -sw * 0.1, sh);
-            ctx.lineTo(sw * 0.9, sh);
-            ctx.quadraticCurveTo(sw * 1.2, sh * 0.82, sw * 0.6, sh * 0.72);
-            ctx.lineTo(sw / 2, sh * 0.72);
-            ctx.lineTo(sw / 2, sh * 0.15);
-            ctx.closePath();
-            ctx.fill();
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(-sw * 0.6, 0, sw * 1.2, sh * 0.2);
-            ctx.restore();
-          }
-        }
-      }
-    },
-  });
-
-  // ---- Twinkling stars ----
-  def({
-    id: 'twinkle', name: 'Twinkle Stars', category: 'Holiday',
-    params: [
-      P.range('count', 'Stars', 10, 600, 5, 120),
-      P.color('color', 'Color', '#fff6d0'),
-      P.bool('multi', 'Multicolor', false),
-      P.range('size', 'Size', 0.3, 4, 0.1, 1.2),
-      P.range('rate', 'Twinkle speed', 0.1, 5, 0.1, 1.5),
-    ],
-    draw(ctx, w, h, t, p) {
-      const n = Math.round(p.count);
-      const s = (Math.max(w, h) / 600) * p.size;
-      ctx.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < n; i++) {
-        const x = hash(i * 3.1) * w, y = hash(i * 7.7 + 1) * h;
-        const b = Math.pow(0.5 + 0.5 * Math.sin(t * p.rate * (0.5 + hash(i)) + hash(i + 9) * TAU), 3);
-        const color = p.multi ? hsl(hash(i * 13) * 360, 90, 65) : p.color;
-        const r = (1 + hash(i * 5) * 2.5) * s;
-        ctx.fillStyle = rgba(color.startsWith('#') ? color : '#ffffff', 1);
-        if (!color.startsWith('#')) ctx.fillStyle = color;
-        ctx.globalAlpha = b;
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, TAU);
-        ctx.fill();
-        if (b > 0.6) {
-          ctx.globalAlpha = (b - 0.6) * 1.5;
-          ctx.fillRect(x - r * 4, y - r * 0.2, r * 8, r * 0.4);
-          ctx.fillRect(x - r * 0.2, y - r * 4, r * 0.4, r * 8);
-        }
-      }
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
     },
   });
 
@@ -878,114 +294,6 @@
         }
         if (d.y > rowsMax + 5) { d.y = -Math.random() * 15; d.v = 6 + Math.random() * 10; }
       }
-    },
-  });
-
-  // ---- Plasma ----
-  const PLASMA_PALS = ['rainbow', 'ocean', 'lava', 'neon', 'christmas', 'icy'];
-  def({
-    id: 'plasma', name: 'Plasma', category: 'Color',
-    params: [
-      P.select('palette', 'Colors', paletteOptions(PLASMA_PALS), 'neon'),
-      P.range('scale', 'Size', 0.2, 4, 0.05, 1),
-    ],
-    draw(ctx, w, h, t, p, env) {
-      const st = env.state;
-      const cols = 64, rows = clamp(Math.round((64 * h) / w), 8, 128);
-      if (!st.c || st.c.width !== cols || st.c.height !== rows) {
-        st.c = makeCanvas(cols, rows);
-        st.img = st.c.getContext('2d').createImageData(cols, rows);
-      }
-      if (st.palName !== p.palette) {
-        const list = PALETTES[p.palette] || PALETTES.rainbow;
-        st.lut = new Uint8Array(256 * 3);
-        for (let i = 0; i < 256; i++) {
-          const c = mix(list[Math.floor((i / 256) * list.length) % list.length], list[(Math.floor((i / 256) * list.length) + 1) % list.length], fract((i / 256) * list.length));
-          const m = c.match(/\d+/g);
-          st.lut[i * 3] = +m[0]; st.lut[i * 3 + 1] = +m[1]; st.lut[i * 3 + 2] = +m[2];
-        }
-        st.palName = p.palette;
-      }
-      const d = st.img.data, lut = st.lut;
-      const k = 6 / p.scale;
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-          const u = (x / cols) * k, v = (y / rows) * k * (h / w);
-          let val = Math.sin(u + t) + Math.sin(v * 1.3 - t * 0.8) + Math.sin((u + v) * 0.7 + t * 0.6) + Math.sin(Math.hypot(u - k / 2, v - k / 2) * 1.5 - t);
-          const i = ((((val + 4) / 8) * 255 + t * 20) & 255) * 3;
-          const o = (y * cols + x) * 4;
-          d[o] = lut[i]; d[o + 1] = lut[i + 1]; d[o + 2] = lut[i + 2]; d[o + 3] = 255;
-        }
-      }
-      st.c.getContext('2d').putImageData(st.img, 0, 0);
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(st.c, 0, 0, w, h);
-    },
-  });
-
-  // ---- Aurora ----
-  def({
-    id: 'aurora', name: 'Northern Lights', category: 'Nature',
-    params: [
-      P.color('c1', 'Color 1', '#24ff9c'),
-      P.color('c2', 'Color 2', '#7a3cff'),
-      P.range('bands', 'Curtains', 1, 6, 1, 3),
-      P.range('height', 'Height', 0.2, 1, 0.01, 0.6),
-    ],
-    draw(ctx, w, h, t, p) {
-      ctx.globalCompositeOperation = 'lighter';
-      const nb = Math.round(p.bands);
-      const step = Math.max(2, w / 160);
-      for (let b = 0; b < nb; b++) {
-        const color = mix(p.c1, p.c2, nb > 1 ? b / (nb - 1) : 0);
-        const base = h * (0.45 + 0.35 * (b / Math.max(1, nb)));
-        for (let x = 0; x < w; x += step) {
-          const u = x / w;
-          const y = base + h * 0.12 * Math.sin(u * 5 + t * 0.6 + b * 2) + h * 0.05 * Math.sin(u * 13 - t * 1.1 + b);
-          const len = h * p.height * (0.5 + 0.5 * Math.sin(u * 9 + t * 0.9 + b * 3));
-          const a = 0.18 + 0.15 * Math.sin(u * 21 + t * 2 + b);
-          const g = ctx.createLinearGradient(0, y - len, 0, y);
-          g.addColorStop(0, 'rgba(0,0,0,0)');
-          g.addColorStop(0.8, color.replace('rgb', 'rgba').replace(')', `,${a})`));
-          g.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = g;
-          ctx.fillRect(x, y - len, step + 1, len);
-        }
-      }
-      ctx.globalCompositeOperation = 'source-over';
-    },
-  });
-
-  // ---- Waves ----
-  def({
-    id: 'waves', name: 'Ocean Waves', category: 'Nature',
-    params: [
-      P.color('c1', 'Top color', '#00c8ff'),
-      P.color('c2', 'Deep color', '#001a66'),
-      P.range('layers', 'Layers', 1, 6, 1, 3),
-      P.range('freq', 'Waviness', 0.5, 8, 0.1, 2),
-      P.range('amp', 'Wave height', 0.01, 0.3, 0.01, 0.08),
-      P.range('level', 'Water level', 0, 1, 0.01, 0.4),
-    ],
-    draw(ctx, w, h, t, p) {
-      const nl = Math.round(p.layers);
-      for (let l = 0; l < nl; l++) {
-        const k = nl > 1 ? l / (nl - 1) : 0;
-        const base = h * (p.level + k * (1 - p.level) * 0.6);
-        ctx.beginPath();
-        ctx.moveTo(0, h);
-        for (let x = 0; x <= w; x += w / 60) {
-          const u = x / w;
-          const y = base + h * p.amp * Math.sin(u * TAU * p.freq + t * (1 + l * 0.4) + l * 1.7);
-          ctx.lineTo(x, y);
-        }
-        ctx.lineTo(w, h);
-        ctx.closePath();
-        ctx.fillStyle = mix(p.c1, p.c2, k);
-        ctx.globalAlpha = 0.55 + 0.45 * k;
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
     },
   });
 
@@ -1259,9 +567,804 @@
     },
   });
 
+
+  // =====================================================================
+  //  GPU EFFECTS (GLSL shaders, drawn by three.js on the graphics card)
+  //
+  //  Each one provides  vec4 effect(vec2 uv, vec2 res, float t)
+  //    uv  : 0..1 across the surface, (0,0) = top-left, y goes DOWN
+  //    res : surface size in pixels
+  //    t   : time in seconds
+  //  Every parameter is available as a uniform named p_<key>
+  //  (colors are vec3, everything else is float; selects are the option index).
+  //  Audio: uLevel, uBeat, uBands[16].
+  //  Return emit(color) for light on black, or solid(color) for opaque.
+  // =====================================================================
+
+  const GLSL_LIB = `
+#define PI 3.14159265
+#define TAU 6.2831853
+float hash11(float p){ p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec2 hash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+float noise(vec2 p){
+  vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p){ float v = 0.0, a = 0.5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 5; i++){ v += a * noise(p); p = m * p; a *= 0.5; } return v; }
+float ridged(vec2 p){ float v = 0.0, a = 0.5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 5; i++){ v += a * (1.0 - abs(noise(p) * 2.0 - 1.0)); p = m * p; a *= 0.5; } return v; }
+vec3 hsv2rgb(vec3 c){ vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0); return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y); }
+vec3 cosPal(float t, vec3 a, vec3 b, vec3 c, vec3 d){ return a + b * cos(TAU * (c * t + d)); }
+vec4 emit(vec3 c){ c = max(c, 0.0); float a = clamp(max(max(c.r, c.g), c.b), 0.0, 1.0); return vec4(a > 0.0001 ? c / a : vec3(0.0), a); }
+vec4 solid(vec3 c){ return vec4(max(c, 0.0), 1.0); }
+bool is(float v, float i){ return abs(v - i) < 0.5; }
+vec2 rot2(vec2 p, float a){ float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+float sdBox(vec2 p, vec2 b){ vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+float fill(float d){ float w = max(fwidth(d), 0.0001) * 0.75; return 1.0 - smoothstep(-w, w, d); }
+vec3 fireRamp(float h, float pal){
+  h = clamp(h, 0.0, 1.2);
+  vec3 c = vec3(1.7 * h, 1.5 * h * h * h + 0.1 * h, 1.3 * pow(h, 6.0));
+  if (is(pal, 1.0)) c = c.bgr; else if (is(pal, 2.0)) c = c.grb; else if (is(pal, 3.0)) c = vec3(c.r, c.b, c.g + c.r * 0.7);
+  return c;
+}
+float fireHeat(vec2 q, float t, float height, float scale){
+  // q: x across, y = 0 at the bottom going up
+  float n1 = fbm(vec2(q.x * 3.0, q.y * 2.0 - t * 1.6) * scale);
+  float n2 = fbm(vec2(q.x * 7.0 + t * 0.2, q.y * 5.0 - t * 3.2) * scale);
+  float n = n1 * 0.65 + n2 * 0.35;
+  float h = max(0.05, height);
+  return (1.0 - q.y / h) * 1.25 + (n - 0.5) * 1.8 * (0.35 + q.y / h) - 0.15;
+}
+vec3 brickWall(vec2 px, float bh, vec3 brick, vec3 mortar, float rough){
+  float bw = bh * 2.2;
+  float row = floor(px.y / bh);
+  vec2 b = vec2(px.x / bw + mod(row, 2.0) * 0.5, px.y / bh);
+  vec2 id = floor(b);
+  vec2 f = fract(b) * vec2(bw, bh);
+  float e = min(min(f.x, bw - f.x), min(f.y, bh - f.y));
+  float gap = bh * 0.07;
+  float m = smoothstep(gap * 0.5, gap * 0.5 + 1.2, e);
+  float v = 0.72 + 0.4 * hash21(id);
+  float n = noise(px * 0.08 + id * 7.0) * 0.25 + (noise(px * 0.6) - 0.5) * 0.25 * rough;
+  vec3 bc = brick * (v + n - 0.12);
+  bc *= 0.78 + 0.22 * smoothstep(gap * 0.5, gap * 3.5, e);
+  bc += brick * 0.18 * (1.0 - smoothstep(gap * 0.5, gap * 2.5, f.y));
+  vec3 mc = mortar * (0.75 + 0.5 * noise(px * 0.35));
+  return mix(mc, bc, m);
+}
+`;
+
+  // param uniform helpers
+  const gpu = (e) => def(Object.assign({ gpu: true }, e));
+
+  // ---- Neon grid ----
+  gpu({
+    id: 'grid', name: 'Neon Grid', category: 'Lines',
+    params: [
+      P.color('color', 'Line color', '#47b8ff'),
+      P.range('cols', 'Columns', 1, 40, 1, 12),
+      P.range('rows', 'Rows', 1, 40, 1, 6),
+      P.range('lineWidth', 'Line width', 0.5, 10, 0.5, 2),
+      P.range('glow', 'Glow', 0, 1, 0.05, 0.7),
+      P.bool('border', 'Outer border', true),
+      P.select('anim', 'Animation', [
+        { value: 'none', label: 'None' },
+        { value: 'sweepX', label: 'Sweep across' },
+        { value: 'sweepY', label: 'Sweep down' },
+        { value: 'cells', label: 'Flashing cells' },
+        { value: 'breathe', label: 'Breathe' },
+        { value: 'build', label: 'Draw on' },
+      ], 'sweepX'),
+      P.color('accent', 'Accent color', '#ffffff'),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec2 cells = vec2(max(1.0, floor(p_cols + 0.5)), max(1.0, floor(p_rows + 0.5)));
+  float lw = p_lineWidth * max(res.x, res.y) / 600.0;
+  vec2 g = uv * cells; vec2 id = floor(g); vec2 f = fract(g);
+  vec2 dl = f / cells * res, dr = (1.0 - f) / cells * res;
+  if (p_border < 0.5) {
+    if (id.x < 0.5) dl.x = 1e5; if (id.x > cells.x - 1.5) dr.x = 1e5;
+    if (id.y < 0.5) dl.y = 1e5; if (id.y > cells.y - 1.5) dr.y = 1e5;
+  }
+  float dx = min(dl.x, dr.x), dy = min(dl.y, dr.y);
+  if (is(p_anim, 5.0)) { float b = clamp(fract(t * 0.25) * 1.4, 0.0, 1.0); if (uv.y > b) dx = 1e5; if (uv.x > b) dy = 1e5; }
+  float d = min(dx, dy);
+  float core = 1.0 - smoothstep(lw * 0.5 - 0.7, lw * 0.5 + 0.7, d);
+  float L = core + exp(-d / (lw * 2.5)) * p_glow * 0.55;
+  vec3 col = p_color * L;
+  if (is(p_anim, 1.0) || is(p_anim, 2.0)) {
+    float x = is(p_anim, 1.0) ? uv.x : uv.y;
+    float pos = fract(t * 0.35) * 1.6 - 0.3;
+    float band = exp(-pow((x - pos) / 0.09, 2.0));
+    col = mix(col, p_accent * L * 1.6, band);
+  }
+  if (is(p_anim, 3.0)) { float h = hash21(id); col += p_accent * pow(max(0.0, sin(t * (0.8 + h) + h * TAU)), 12.0) * 0.45; }
+  if (is(p_anim, 4.0)) col *= 0.35 + 0.65 * (0.5 + 0.5 * sin(t * 2.0));
+  return emit(col);
+}`,
+  });
+
+  // ---- Outline chase ----
+  gpu({
+    id: 'chase', name: 'Outline Chase', category: 'Lines',
+    params: [
+      P.color('color', 'Color', '#ff2a6d'),
+      P.color('color2', 'Base color', '#3a0a1a'),
+      P.range('lineWidth', 'Thickness', 1, 40, 1, 8),
+      P.range('segments', 'Dashes', 2, 60, 1, 14),
+      P.range('glow', 'Glow', 0, 1, 0.05, 0.8),
+      P.bool('inner', 'Inner frame', true),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  float lw = p_lineWidth * max(res.x, res.y) / 600.0;
+  vec2 px = uv * res; vec3 col = vec3(0.0);
+  for (int k = 0; k < 2; k++) {
+    if (k == 1 && p_inner < 0.5) break;
+    float inset = lw * 0.5 + float(k) * lw * 3.0;
+    vec2 a = vec2(inset), sz = res - 2.0 * inset;
+    if (sz.x <= 0.0 || sz.y <= 0.0) continue;
+    float d = abs(sdBox(px - res * 0.5, sz * 0.5));
+    vec2 q = px - a;
+    float dt = abs(q.y), db = abs(q.y - sz.y), dlf = abs(q.x), drt = abs(q.x - sz.x);
+    float m = min(min(dt, db), min(dlf, drt));
+    float per;
+    if (m == dt) per = q.x; else if (m == drt) per = sz.x + q.y; else if (m == db) per = sz.x + sz.y + (sz.x - q.x); else per = 2.0 * sz.x + sz.y + (sz.y - q.y);
+    float perim = 2.0 * (sz.x + sz.y);
+    float seg = perim / (floor(p_segments + 0.5) * 2.0);
+    float dir = k == 1 ? 1.0 : -1.0;
+    float u = (per + dir * t * perim * 0.08) / seg;
+    float tri = abs(fract(u * 0.5) - 0.5) * 2.0;
+    float w = max(fwidth(u), 0.001);
+    float on = smoothstep(0.5 - w, 0.5 + w, tri);
+    float core = 1.0 - smoothstep(lw * 0.5 - 0.7, lw * 0.5 + 0.7, d);
+    float glow = exp(-d / (lw * 1.4)) * p_glow * 0.6;
+    col += p_color2 * core * (1.0 - on) + p_color * (core + glow) * on;
+  }
+  return emit(col);
+}`,
+  });
+
+  // ---- Scanner ----
+  gpu({
+    id: 'scanner', name: 'Scanner', category: 'Lines',
+    params: [
+      P.color('color', 'Color', '#00ffc8'),
+      P.select('dir', 'Direction', [{ value: 'h', label: 'Left / right' }, { value: 'v', label: 'Up / down' }], 'h'),
+      P.range('size', 'Bar size', 0.02, 0.5, 0.01, 0.08),
+      P.bool('bounce', 'Bounce', true),
+      P.range('trail', 'Trail', 0, 1, 0.05, 0.6),
+      P.range('bars', 'Bars', 1, 6, 1, 1),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  float x = is(p_dir, 0.0) ? uv.x : uv.y;
+  vec3 col = vec3(0.0);
+  float nb = floor(p_bars + 0.5);
+  for (int b = 0; b < 6; b++) {
+    if (float(b) >= nb) break;
+    float ph = t * 0.5 + float(b) / nb;
+    for (int k = 0; k < 11; k++) {
+      float tk = float(k);
+      if (tk > p_trail * 10.0) break;
+      float tt = ph - tk * 0.012;
+      float pos = p_bounce > 0.5 ? 1.0 - abs(1.0 - 2.0 * fract(tt)) : fract(tt);
+      pos = pos * (1.0 + p_size) - p_size * 0.5;
+      float a = k == 0 ? 1.0 : (1.0 - tk / (p_trail * 10.0 + 1.0)) * 0.35;
+      float d = (x - pos) / (p_size * 0.5);
+      col += p_color * a * exp(-d * d * 2.5);
+    }
+  }
+  return emit(col);
+}`,
+  });
+
+  // ---- Solid / gradient / rainbow / pulse / strobe / plasma ----
+  gpu({
+    id: 'solid', name: 'Solid Color', category: 'Color',
+    params: [P.color('color', 'Color', '#ffffff')],
+    glsl: 'vec4 effect(vec2 uv, vec2 res, float t){ return solid(p_color); }',
+  });
+
+  gpu({
+    id: 'gradient', name: 'Gradient Flow', category: 'Color',
+    params: [
+      P.color('c1', 'Color 1', '#ff0080'),
+      P.color('c2', 'Color 2', '#7928ca'),
+      P.color('c3', 'Color 3', '#00d4ff'),
+      P.range('angle', 'Angle', 0, 360, 1, 30),
+      P.range('flow', 'Flow speed', 0, 2, 0.05, 0.3),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  float a = radians(p_angle);
+  float x = dot((uv - 0.5) * res, vec2(cos(a), sin(a))) / length(res) + 0.5 - t * p_flow * 0.25;
+  float f = fract(x) * 3.0;
+  vec3 c = f < 1.0 ? mix(p_c1, p_c2, smoothstep(0.0, 1.0, f)) : f < 2.0 ? mix(p_c2, p_c3, smoothstep(1.0, 2.0, f)) : mix(p_c3, p_c1, smoothstep(2.0, 3.0, f));
+  return solid(c);
+}`,
+  });
+
+  gpu({
+    id: 'rainbow', name: 'Rainbow', category: 'Color',
+    params: [
+      P.select('dir', 'Direction', [
+        { value: 'h', label: 'Horizontal' }, { value: 'v', label: 'Vertical' },
+        { value: 'd', label: 'Diagonal' }, { value: 'r', label: 'Radial' }, { value: 'all', label: 'Whole surface' },
+      ], 'h'),
+      P.range('scale', 'Repeats', 0.2, 6, 0.1, 1),
+      P.range('sat', 'Saturation', 0, 100, 1, 100),
+      P.range('light', 'Lightness', 10, 90, 1, 50),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  float x;
+  if (is(p_dir, 0.0)) x = uv.x; else if (is(p_dir, 1.0)) x = uv.y; else if (is(p_dir, 2.0)) x = (uv.x + uv.y) * 0.5;
+  else if (is(p_dir, 3.0)) x = -length((uv - 0.5) * res) / length(res) * 2.0; else x = 0.0;
+  vec3 c = hsv2rgb(vec3(fract(t / 6.0 + x * p_scale), p_sat / 100.0, 1.0));
+  c = mix(vec3(0.0), c, min(1.0, p_light / 50.0));
+  c = mix(c, vec3(1.0), max(0.0, (p_light - 50.0) / 50.0));
+  return solid(c);
+}`,
+  });
+
+  gpu({
+    id: 'pulse', name: 'Pulse', category: 'Color',
+    params: [
+      P.color('c1', 'Color', '#ff1744'),
+      P.color('c2', 'Second color', '#000000'),
+      P.range('rate', 'Pulses / second', 0.1, 4, 0.05, 0.8),
+      P.select('wave', 'Shape', [
+        { value: 'sine', label: 'Smooth' }, { value: 'heart', label: 'Heartbeat' }, { value: 'saw', label: 'Fade out' },
+      ], 'sine'),
+      P.bool('beat', 'Pulse to the music', false),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  float v;
+  if (p_beat > 0.5 && uLevel > 0.01) v = clamp(uBeat * 0.8 + uLevel * 0.6, 0.0, 1.0);
+  else {
+    float x = fract(t * p_rate);
+    if (is(p_wave, 1.0)) v = max(exp(-pow((x - 0.1) * 18.0, 2.0)), 0.7 * exp(-pow((x - 0.3) * 18.0, 2.0)));
+    else if (is(p_wave, 2.0)) v = 1.0 - x;
+    else v = 0.5 - 0.5 * cos(x * TAU);
+  }
+  return emit(mix(p_c2, p_c1, v));
+}`,
+  });
+
+  gpu({
+    id: 'strobe', name: 'Strobe', category: 'Color',
+    params: [
+      P.color('color', 'Color', '#ffffff'),
+      P.range('rate', 'Flashes / second', 0.5, 20, 0.5, 6),
+      P.range('duty', 'Flash length', 0.05, 0.9, 0.05, 0.2),
+      P.bool('random', 'Random colors', false),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  float x = t * p_rate;
+  if (fract(x) > p_duty) return vec4(0.0);
+  return emit(p_random > 0.5 ? hsv2rgb(vec3(hash11(floor(x) + 0.5), 1.0, 1.0)) : p_color);
+}`,
+  });
+
+  gpu({
+    id: 'plasma', name: 'Plasma', category: 'Color',
+    params: [
+      P.select('palette', 'Colors', paletteOptions(['rainbow', 'ocean', 'lava', 'neon', 'christmas', 'icy']), 'neon'),
+      P.range('scale', 'Size', 0.2, 4, 0.05, 1),
+    ],
+    glsl: `
+vec3 pal4(float x, vec3 a, vec3 b, vec3 c, vec3 d){
+  float f = fract(x) * 4.0;
+  if (f < 1.0) return mix(a, b, smoothstep(0.0, 1.0, f));
+  if (f < 2.0) return mix(b, c, smoothstep(1.0, 2.0, f));
+  if (f < 3.0) return mix(c, d, smoothstep(2.0, 3.0, f));
+  return mix(d, a, smoothstep(3.0, 4.0, f));
+}
+vec3 plasmaPal(float x, float pal){
+  if (is(pal, 0.0)) return hsv2rgb(vec3(fract(x), 0.95, 1.0));
+  if (is(pal, 1.0)) return pal4(x, vec3(0.0, 0.11, 0.29), vec3(0.0, 0.4, 0.8), vec3(0.0, 0.76, 1.0), vec3(0.66, 0.94, 1.0));
+  if (is(pal, 2.0)) return pal4(x, vec3(0.13, 0.0, 0.0), vec3(0.63, 0.0, 0.0), vec3(1.0, 0.35, 0.0), vec3(1.0, 0.82, 0.0));
+  if (is(pal, 3.0)) return pal4(x, vec3(0.0, 0.94, 1.0), vec3(1.0, 0.0, 0.9), vec3(0.3, 0.0, 1.0), vec3(1.0, 0.9, 0.0));
+  if (is(pal, 4.0)) return pal4(x, vec3(0.9, 0.08, 0.1), vec3(1.0, 0.85, 0.3), vec3(0.06, 0.7, 0.22), vec3(1.0, 1.0, 1.0));
+  return pal4(x, vec3(0.75, 0.91, 1.0), vec3(1.0), vec3(0.44, 0.76, 1.0), vec3(0.62, 0.85, 1.0));
+}
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec2 p = (uv - 0.5) * vec2(res.x / res.y, 1.0) * 6.0 / p_scale;
+  float v = sin(p.x + t) + sin(p.y * 1.3 - t * 0.8) + sin((p.x + p.y) * 0.7 + t * 0.6) + sin(length(p) * 1.5 - t);
+  v += fbm(p * 0.5 + t * 0.1) * 1.5;
+  return solid(plasmaPal(v / 6.0 + t * 0.05, p_palette));
+}`,
+  });
+
+  // ---- Holiday ----
+  gpu({
+    id: 'stripes', name: 'Candy Stripes', category: 'Holiday',
+    params: [
+      P.color('c1', 'Stripe color', '#ff1a2e'),
+      P.color('c2', 'Second color', '#ffffff'),
+      P.range('width', 'Stripe width', 0.02, 0.5, 0.01, 0.08),
+      P.range('angle', 'Angle', -80, 80, 1, 45),
+      P.range('flow', 'Move speed', -2, 2, 0.05, 0.3),
+      P.range('shine', 'Shine', 0, 1, 0.05, 0.5),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  float sw = p_width * max(res.x, res.y);
+  vec2 p = rot2((uv - 0.5) * res, -radians(p_angle));
+  float x = (p.x + t * p_flow * sw * 2.0) / (2.0 * sw);
+  float tri = abs(fract(x) - 0.5) * 2.0;
+  float w = max(fwidth(tri), 0.0005);
+  float m = smoothstep(0.5 - w, 0.5 + w, tri);
+  vec3 c = mix(p_c2, p_c1, m);
+  float sh = pow(max(0.0, 1.0 - abs(uv.y - 0.3) * 4.0), 3.0) * p_shine * 0.6;
+  c = c * (1.0 - p_shine * 0.25 * smoothstep(0.3, 1.0, uv.y)) + sh;
+  return solid(c);
+}`,
+  });
+
+  gpu({
+    id: 'snow', name: 'Snowfall', category: 'Holiday',
+    params: [
+      P.range('amount', 'Amount', 20, 1000, 10, 300),
+      P.range('size', 'Flake size', 0.3, 4, 0.1, 1),
+      P.range('wind', 'Wind', -3, 3, 0.1, 0.4),
+      P.color('color', 'Color', '#ffffff'),
+      P.color('bg', 'Sky color', '#000000'),
+      P.bool('ground', 'Snow on the ground', true),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec3 col = p_bg;
+  float aspect = res.x / res.y;
+  float dens = clamp(p_amount / 1000.0, 0.02, 1.0);
+  float s = max(res.x, res.y) / 600.0;
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    float sc = 5.0 + fi * 4.0;
+    float cellPx = res.y / sc;
+    vec2 p = vec2(uv.x * aspect, uv.y) * sc;
+    p.y -= t * (0.55 - fi * 0.08) * sc * 0.25;
+    p.x -= t * p_wind * 0.06 * sc * (1.0 - fi * 0.15);
+    vec2 id = floor(p);
+    vec2 f = fract(p) - 0.5;
+    float h = hash21(id + fi * 17.31);
+    if (h > dens) continue;
+    vec2 off = (hash22(id + fi * 3.7) - 0.5) * 0.55;
+    off.x += sin(t * 1.3 + h * 40.0) * 0.12;
+    float r = (1.2 + (3.0 - fi) * 0.9) * s * p_size;
+    float d = length(f - off) * cellPx;
+    float flake = 1.0 - smoothstep(r - 0.8, r + 0.8, d);
+    col = mix(col, p_color, flake * (1.0 - fi * 0.18));
+  }
+  if (p_ground > 0.5) {
+    float gy = 1.0 - (0.06 + 0.025 * sin(uv.x * 9.0) + 0.015 * sin(uv.x * 23.0));
+    float d = (gy - uv.y) * res.y;
+    col = mix(col, p_color * (0.85 + 0.15 * smoothstep(0.0, 20.0, -d)), 1.0 - smoothstep(-0.8, 0.8, d));
+  }
+  return emit(col);
+}`,
+  });
+
+  gpu({
+    id: 'fireplace', name: 'Fireplace', category: 'Holiday',
+    params: [
+      P.color('brick', 'Brick color', '#8f3a22'),
+      P.color('mortar', 'Mortar color', '#2b1b14'),
+      P.range('brickRows', 'Brick rows', 4, 30, 1, 12),
+      P.range('openW', 'Opening width', 0.2, 0.9, 0.01, 0.55),
+      P.range('openH', 'Opening height', 0.2, 0.9, 0.01, 0.6),
+      P.range('intensity', 'Fire', 0, 1, 0.01, 1),
+      P.bool('stockings', 'Stockings', true),
+      P.bool('mantel', 'Mantel', true),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec2 px = uv * res;
+  vec3 col = brickWall(px, res.y / p_brickRows, p_brick, p_mortar, 0.6);
+  float ow = p_openW, oh = p_openH;
+  float oy = 1.0 - oh;
+  float dx = abs(uv.x - 0.5) / (ow * 0.5);
+  float archY = oy + 0.1 * oh * dx * dx;
+  float inside = (1.0 - smoothstep(1.0 - 2.0 / (ow * res.x), 1.0, dx)) * smoothstep(archY - 1.0 / res.y, archY + 1.0 / res.y, uv.y);
+  // fire inside the opening
+  vec2 q = vec2((uv.x - 0.5) / ow * res.x / res.y * ow * 1.0, (1.0 - uv.y) / oh);
+  float heat = fireHeat(vec2(q.x * 1.2, q.y), t, 0.75, 1.0) * p_intensity * 0.82;
+  vec3 fire = fireRamp(heat, 0.0);
+  vec3 hearth = vec3(0.02, 0.008, 0.004) + fire;
+  // logs
+  float lx = (uv.x - 0.5) / ow, ly = (1.0 - uv.y) / oh;
+  float log1 = fill(sdBox(vec2(lx, ly - 0.06), vec2(0.32, 0.035)));
+  float log2 = fill(sdBox(vec2(lx, ly - 0.13), vec2(0.25, 0.035)));
+  vec3 wood = vec3(0.23, 0.13, 0.07) * (0.8 + 0.4 * noise(px * 0.2));
+  hearth = mix(hearth, wood * (0.7 + 0.6 * smoothstep(0.3, 1.0, heat)), max(log1, log2));
+  col = mix(col, hearth, inside);
+  // warm flicker on the bricks
+  float flick = 0.6 + 0.25 * sin(t * 13.0) * sin(t * 7.3) + 0.15 * sin(t * 23.0);
+  float glow = exp(-length((uv - vec2(0.5, 1.0)) * vec2(res.x / res.y, 1.0)) * 2.2);
+  col += vec3(1.0, 0.5, 0.15) * glow * flick * 0.45 * p_intensity * (1.0 - inside);
+  if (p_mantel > 0.5) {
+    float my = max(0.0, oy - 0.12);
+    float mantel = step(my, uv.y) * step(uv.y, my + 0.05);
+    col = mix(col, vec3(0.9, 0.87, 0.82) * (0.9 + 0.1 * noise(px * 0.1)), mantel);
+    col *= 1.0 - 0.45 * step(my + 0.05, uv.y) * step(uv.y, my + 0.065);
+    if (p_stockings > 0.5) {
+      float aspect = res.x / res.y;
+      for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        vec2 sp = vec2((uv.x - (0.25 + fi * 0.25)) * aspect, uv.y - (my + 0.05));
+        sp.x -= sin(t * 1.2 + fi) * 0.004;
+        float leg = sdBox(sp - vec2(0.0, 0.08), vec2(0.028, 0.07));
+        float foot = sdBox(sp - vec2(0.025, 0.145), vec2(0.05, 0.022)) - 0.01;
+        float sock = fill(min(leg, foot));
+        float cuff = fill(sdBox(sp - vec2(0.0, 0.018), vec2(0.034, 0.02)) - 0.004);
+        vec3 sc = i == 1 ? vec3(0.1, 0.55, 0.22) : vec3(0.83, 0.12, 0.16);
+        sc *= 0.85 + 0.15 * noise(sp * 300.0);
+        col = mix(col, sc, sock);
+        col = mix(col, vec3(0.97), cuff);
+      }
+    }
+  }
+  return solid(col);
+}`,
+  });
+
+  gpu({
+    id: 'twinkle', name: 'Twinkle Stars', category: 'Holiday',
+    params: [
+      P.range('count', 'Stars', 10, 600, 5, 150),
+      P.color('color', 'Color', '#fff6d0'),
+      P.bool('multi', 'Multicolor', false),
+      P.range('size', 'Size', 0.3, 4, 0.1, 1.2),
+      P.range('rate', 'Twinkle speed', 0.1, 5, 0.1, 1.5),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  float aspect = res.x / res.y;
+  float sc = sqrt(p_count / aspect);
+  vec2 grid = vec2(sc * aspect, sc);
+  vec2 cellPx = res / grid;
+  vec3 col = vec3(0.0);
+  float s = max(res.x, res.y) / 600.0 * p_size;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 id = floor(uv * grid) + vec2(float(i), float(j));
+    vec2 pos = (id + 0.15 + hash22(id) * 0.7) * cellPx;
+    vec2 d = uv * res - pos;
+    float h = hash21(id + 4.1);
+    float b = pow(0.5 + 0.5 * sin(t * p_rate * (0.5 + h) + hash21(id + 9.0) * TAU), 3.0);
+    float r = (1.0 + hash21(id + 2.0) * 2.5) * s;
+    float core = exp(-dot(d, d) / (r * r));
+    float flare = max(0.0, b - 0.55) * 2.0 * (exp(-abs(d.y) / (r * 0.25)) * exp(-abs(d.x) / (r * 4.0)) + exp(-abs(d.x) / (r * 0.25)) * exp(-abs(d.y) / (r * 4.0)));
+    vec3 c = p_multi > 0.5 ? hsv2rgb(vec3(hash21(id + 13.0), 0.55, 1.0)) : p_color;
+    col += c * (core * b * 1.4 + flare * 0.8);
+  }
+  return emit(col);
+}`,
+  });
+
+  // ---- Nature ----
+  gpu({
+    id: 'fire', name: 'Fire', category: 'Nature',
+    params: [
+      P.range('intensity', 'Intensity', 0, 1, 0.01, 1),
+      P.range('height', 'Flame height', 0.1, 1, 0.01, 0.65),
+      P.select('palette', 'Color', [
+        { value: 'classic', label: 'Classic' }, { value: 'blue', label: 'Blue' },
+        { value: 'green', label: 'Green' }, { value: 'purple', label: 'Purple' },
+      ], 'classic'),
+      P.range('detail', 'Flame size', 0.3, 3, 0.05, 1),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec2 q = vec2(uv.x * res.x / res.y, 1.0 - uv.y);
+  float heat = fireHeat(q, t, p_height, 1.0 / p_detail) * p_intensity;
+  return emit(fireRamp(heat, p_palette));
+}`,
+  });
+
+  gpu({
+    id: 'aurora', name: 'Northern Lights', category: 'Nature',
+    params: [
+      P.color('c1', 'Color 1', '#24ff9c'),
+      P.color('c2', 'Color 2', '#7a3cff'),
+      P.range('bands', 'Curtains', 1, 6, 1, 3),
+      P.range('height', 'Height', 0.2, 1, 0.01, 0.6),
+      P.bool('stars', 'Stars', true),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec3 col = vec3(0.0);
+  float nb = floor(p_bands + 0.5);
+  float y = 1.0 - uv.y;
+  for (int i = 0; i < 6; i++) {
+    float fi = float(i);
+    if (fi >= nb) break;
+    float k = nb > 1.0 ? fi / (nb - 1.0) : 0.0;
+    float base = 0.55 - 0.35 * (fi / max(1.0, nb));
+    float x = uv.x;
+    float y0 = base + 0.12 * sin(x * 5.0 + t * 0.6 + fi * 2.0) + 0.05 * sin(x * 13.0 - t * 1.1 + fi) + 0.08 * (fbm(vec2(x * 3.0, t * 0.1 + fi)) - 0.5);
+    float d = y - y0;
+    float len = p_height * (0.45 + 0.55 * noise(vec2(x * 6.0 + fi * 5.0, t * 0.3)));
+    float curtain = smoothstep(-0.01, 0.015, d) * exp(-max(d, 0.0) / len * 3.0);
+    float streak = 0.55 + 0.45 * noise(vec2(x * 90.0 + fi * 11.0, t * 0.4 + d * 2.0));
+    vec3 c = mix(p_c1, p_c2, clamp(k + d * 1.2, 0.0, 1.0));
+    col += c * curtain * streak * 0.75;
+  }
+  if (p_stars > 0.5) {
+    vec2 g = floor(uv * res / 3.0);
+    float st = step(0.997, hash21(g)) * (0.5 + 0.5 * sin(t * 2.0 + hash21(g + 1.0) * 30.0));
+    col += vec3(st) * 0.7;
+  }
+  return emit(col);
+}`,
+  });
+
+  gpu({
+    id: 'waves', name: 'Ocean Waves', category: 'Nature',
+    params: [
+      P.color('c1', 'Top color', '#00c8ff'),
+      P.color('c2', 'Deep color', '#001a66'),
+      P.range('layers', 'Layers', 1, 6, 1, 4),
+      P.range('freq', 'Waviness', 0.5, 8, 0.1, 2),
+      P.range('amp', 'Wave height', 0.01, 0.3, 0.01, 0.08),
+      P.range('level', 'Water level', 0, 1, 0.01, 0.4),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec3 col = vec3(0.0);
+  float a = 0.0;
+  float nl = floor(p_layers + 0.5);
+  for (int l = 0; l < 6; l++) {
+    float fl = float(l);
+    if (fl >= nl) break;
+    float k = nl > 1.0 ? fl / (nl - 1.0) : 0.0;
+    float base = p_level + k * (1.0 - p_level) * 0.6;
+    float wy = base + p_amp * sin(uv.x * TAU * p_freq + t * (1.0 + fl * 0.4) + fl * 1.7) + p_amp * 0.3 * sin(uv.x * TAU * p_freq * 2.3 - t * 1.7 + fl);
+    float d = (uv.y - wy) * res.y;
+    float m = smoothstep(-0.8, 0.8, d);
+    vec3 wc = mix(p_c1, p_c2, k) * (0.8 + 0.2 * noise(uv * res * 0.02 + t * 0.3));
+    float foam = exp(-abs(d) / 3.0) * (1.0 - k) * 0.6;
+    col = mix(col, wc, m) + vec3(0.8, 0.95, 1.0) * foam * m;
+    a = max(a, m);
+  }
+  return emit(col);
+}`,
+  });
+
+  // ---- Textures ----
+  gpu({
+    id: 'bricks', name: 'Brick Wall', category: 'Textures',
+    params: [
+      P.color('brick', 'Brick color', '#9a4428'),
+      P.color('mortar', 'Mortar color', '#cfc6b8'),
+      P.range('rows', 'Rows', 3, 40, 1, 10),
+      P.range('rough', 'Roughness', 0, 1, 0.05, 0.6),
+      P.bool('light', 'Moving light', false),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec3 c = brickWall(uv * res, res.y / p_rows, p_brick, p_mortar, p_rough);
+  if (p_light > 0.5) {
+    vec2 lp = vec2(0.5 + 0.4 * sin(t * 0.5), 0.5 + 0.3 * sin(t * 0.37));
+    c *= 0.35 + 1.1 * exp(-length((uv - lp) * vec2(res.x / res.y, 1.0)) * 2.5);
+  }
+  return solid(c);
+}`,
+  });
+
+  gpu({
+    id: 'wood', name: 'Wood', category: 'Textures',
+    params: [
+      P.color('c1', 'Light wood', '#c8945a'),
+      P.color('c2', 'Dark grain', '#6b3f1f'),
+      P.range('rings', 'Grain', 2, 40, 1, 14),
+      P.range('planks', 'Planks', 0, 12, 1, 5),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec2 p = uv * vec2(res.x / res.y, 1.0);
+  float plank = p_planks > 0.5 ? floor(uv.y * p_planks) : 0.0;
+  float py = p_planks > 0.5 ? fract(uv.y * p_planks) : uv.y;
+  vec2 q = vec2(p.x * 0.4 + hash11(plank) * 10.0, py * 1.2 + plank * 3.0);
+  float g = q.y * p_rings + fbm(q * vec2(3.0, 6.0)) * 4.0 + sin(q.x * 3.0 + plank) * 0.5;
+  float ring = pow(abs(fract(g) - 0.5) * 2.0, 3.0);
+  vec3 c = mix(p_c1, p_c2, ring * 0.8 + fbm(q * vec2(20.0, 2.0)) * 0.3);
+  c *= 0.9 + 0.2 * hash11(plank + 3.0);
+  if (p_planks > 0.5) { float e = min(py, 1.0 - py) * res.y / p_planks; c *= 0.55 + 0.45 * smoothstep(0.0, 3.0, e); }
+  return solid(c);
+}`,
+  });
+
+  gpu({
+    id: 'marble', name: 'Marble', category: 'Textures',
+    params: [
+      P.color('c1', 'Stone color', '#eeeae4'),
+      P.color('c2', 'Vein color', '#4a4f5a'),
+      P.range('scale', 'Size', 0.3, 4, 0.05, 1),
+      P.bool('gold', 'Gold veins', false),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec2 p = uv * vec2(res.x / res.y, 1.0) * 3.0 / p_scale;
+  float w = fbm(p * 1.5) * 5.0;
+  float v = abs(sin(p.x * 1.5 + p.y * 0.8 + w));
+  float vein = pow(1.0 - v, 9.0) + 0.35 * pow(1.0 - abs(sin(p.y * 3.1 + w * 1.7)), 30.0);
+  vec3 base = p_c1 * (0.9 + 0.1 * fbm(p * 4.0));
+  vec3 vc = p_gold > 0.5 ? vec3(0.95, 0.75, 0.3) * 1.3 : p_c2;
+  return solid(mix(base, vc, clamp(vein, 0.0, 1.0)));
+}`,
+  });
+
+  gpu({
+    id: 'frost', name: 'Frost & Ice', category: 'Textures',
+    params: [
+      P.color('color', 'Ice color', '#a8e4ff'),
+      P.range('amount', 'Frost', 0, 1, 0.05, 0.7),
+      P.bool('sparkle', 'Sparkles', true),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec2 p = uv * vec2(res.x / res.y, 1.0) * 4.0;
+  float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+  float cr = ridged(p * 2.0 + fbm(p) * 0.6);
+  float cr2 = ridged(p * 7.0);
+  float grow = smoothstep(0.0, 0.5 * p_amount + 0.01, edge);
+  float frost = clamp((cr * 0.9 + cr2 * 0.4) - grow * 0.9, 0.0, 1.0);
+  frost = pow(frost, 1.6);
+  vec3 c = p_color * frost * 1.25 + vec3(1.0) * pow(frost, 4.0) * 0.6;
+  if (p_sparkle > 0.5) {
+    vec2 g = floor(uv * res / 4.0);
+    c += vec3(1.0) * step(0.996, hash21(g)) * pow(0.5 + 0.5 * sin(t * 3.0 + hash21(g + 3.0) * 50.0), 8.0) * frost * 3.0;
+  }
+  return emit(c);
+}`,
+  });
+
+  gpu({
+    id: 'giftwrap', name: 'Gift Wrap', category: 'Textures',
+    params: [
+      P.color('paper', 'Paper', '#c8102e'),
+      P.color('pattern', 'Pattern', '#f5d76e'),
+      P.color('ribbon', 'Ribbon', '#1e7b34'),
+      P.select('style', 'Pattern', [{ value: 'dots', label: 'Dots' }, { value: 'stars', label: 'Stars' }, { value: 'stripes', label: 'Stripes' }, { value: 'none', label: 'Plain' }], 'stars'),
+      P.range('scale', 'Pattern size', 0.3, 3, 0.05, 1),
+      P.bool('bow', 'Ribbon', true),
+    ],
+    glsl: `
+// 5-point star distance (Inigo Quilez, MIT license)
+float sdStar5(vec2 p, float r, float rf){
+  const vec2 k1 = vec2(0.809016994375, -0.587785252292);
+  const vec2 k2 = vec2(-k1.x, k1.y);
+  p.x = abs(p.x);
+  p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+  p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+  p.x = abs(p.x);
+  p.y -= r;
+  vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
+  float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+  return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec2 px = uv * res;
+  float cell = 60.0 * p_scale * max(res.x, res.y) / 600.0;
+  vec3 c = p_paper * (0.92 + 0.08 * noise(px * 0.05));
+  vec2 g = px / cell; vec2 id = floor(g);
+  vec2 f = (fract(g + vec2(mod(id.y, 2.0) * 0.5, 0.0)) - 0.5) * cell;
+  float m = 0.0;
+  if (is(p_style, 0.0)) m = fill(length(f) - cell * 0.18);
+  else if (is(p_style, 1.0)) { vec2 sp = rot2(f, 0.3 * sin(id.x + id.y)); m = fill(sdStar5(vec2(sp.x, -sp.y), cell * 0.28, 0.45)); }
+  else if (is(p_style, 2.0)) { float x = (px.x + px.y) / cell; m = fill(abs(fract(x) - 0.5) * cell - cell * 0.12); }
+  c = mix(c, p_pattern, m);
+  if (p_bow > 0.5) {
+    float rw = min(res.x, res.y) * 0.07;
+    float rx = abs(px.x - res.x * 0.5), ry = abs(px.y - res.y * 0.5);
+    float r = max(fill(rx - rw), fill(ry - rw));
+    vec3 rc = p_ribbon * (0.8 + 0.35 * pow(1.0 - min(rx, ry) / rw, 2.0));
+    c = mix(c, rc, r);
+    float sheen = pow(0.5 + 0.5 * sin((px.x - px.y) / res.y * 3.0 - t * 1.5), 30.0) * 0.25;
+    c += sheen * r;
+  }
+  return solid(c);
+}`,
+  });
+
+  gpu({
+    id: 'lavalamp', name: 'Lava Lamp', category: 'Textures',
+    params: [
+      P.color('c1', 'Blob color', '#ff4d2e'),
+      P.color('c2', 'Top color', '#ffb84d'),
+      P.color('bg', 'Liquid color', '#2a0638'),
+      P.range('blobs', 'Blobs', 2, 12, 1, 7),
+      P.range('size', 'Blob size', 0.3, 2, 0.05, 1),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  float aspect = res.x / res.y;
+  vec2 p = vec2(uv.x * aspect, uv.y);
+  float field = 0.0;
+  float nb = floor(p_blobs + 0.5);
+  for (int i = 0; i < 12; i++) {
+    float fi = float(i);
+    if (fi >= nb) break;
+    float h = hash11(fi * 7.3 + 1.0);
+    vec2 c = vec2((0.15 + 0.7 * hash11(fi * 3.1)) * aspect + 0.08 * sin(t * 0.3 + fi), 0.5 + 0.55 * sin(t * (0.12 + h * 0.15) + fi * 1.9));
+    float r = (0.07 + 0.06 * h) * p_size;
+    vec2 d = p - c;
+    field += r * r / max(dot(d, d), 1e-4);
+  }
+  float w = fwidth(field) + 0.001;
+  float m = smoothstep(1.0 - w, 1.0 + w, field);
+  vec3 blob = mix(p_c1, p_c2, 1.0 - uv.y) * (0.9 + 0.25 * smoothstep(1.0, 3.0, field));
+  vec3 c = mix(p_bg * (0.8 + 0.4 * (1.0 - uv.y)), blob, m) + p_c1 * smoothstep(0.4, 1.0, field) * (1.0 - m) * 0.3;
+  return solid(c);
+}`,
+  });
+
+  gpu({
+    id: 'galaxy', name: 'Galaxy', category: 'Textures',
+    params: [
+      P.color('c1', 'Core color', '#ffd9a0'),
+      P.color('c2', 'Arm color', '#5a6bff'),
+      P.range('arms', 'Arms', 1, 6, 1, 3),
+      P.range('twist', 'Twist', 0.5, 6, 0.1, 2.8),
+      P.range('stars', 'Stars', 0, 1, 0.05, 0.6),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec2 p = (uv - 0.5) * vec2(res.x / res.y, 1.0) * 2.2;
+  float r = length(p);
+  float a = atan(p.y, p.x);
+  float arm = 0.5 + 0.5 * cos(floor(p_arms + 0.5) * (a + log(r + 0.05) * p_twist) - t * 0.4);
+  float dust = fbm(vec2(a * 2.0 + t * 0.05, r * 6.0) + arm);
+  float dens = pow(arm, 3.0) * exp(-r * 1.6) * (0.5 + dust);
+  vec3 c = p_c2 * dens * 1.8 + p_c1 * exp(-r * 7.0) * 1.6;
+  c += vec3(0.6, 0.3, 0.8) * pow(dust, 3.0) * exp(-r * 1.2) * 0.5;
+  vec2 g = floor(uv * res / 2.0);
+  float st = step(1.0 - 0.006 * p_stars, hash21(g)) * (0.6 + 0.4 * sin(t * 3.0 + hash21(g) * 90.0));
+  c += vec3(st);
+  return emit(c);
+}`,
+  });
+
+  gpu({
+    id: 'caustics', name: 'Pool Water', category: 'Textures',
+    params: [
+      P.color('c1', 'Light color', '#bff6ff'),
+      P.color('c2', 'Water color', '#0b5f8a'),
+      P.range('scale', 'Size', 0.3, 3, 0.05, 1),
+      P.range('bright', 'Brightness', 0, 2, 0.05, 1),
+    ],
+    glsl: `
+float cellEdge(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  float d1 = 8.0, d2 = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 o = vec2(float(x), float(y));
+    vec2 h = hash22(i + o);
+    vec2 c = o + 0.5 + 0.4 * sin(h * TAU);
+    float d = length(c - f);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+  }
+  return d2 - d1;
+}
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec2 p = uv * vec2(res.x / res.y, 1.0) * 5.0 / p_scale;
+  vec2 w = vec2(fbm(p + t * 0.15), fbm(p + 5.2 - t * 0.12));
+  vec2 q = p + w * 1.4 + vec2(t * 0.05, t * 0.03);
+  float e1 = cellEdge(q);
+  float e2 = cellEdge(q * 1.7 + 3.3 - t * 0.04);
+  float l = pow(1.0 - smoothstep(0.0, 0.18, e1), 2.5) + 0.5 * pow(1.0 - smoothstep(0.0, 0.12, e2), 2.5);
+  vec3 c = p_c2 * (0.75 + 0.25 * fbm(p * 0.7 - t * 0.05)) + p_c1 * l * p_bright;
+  return solid(c);
+}`,
+  });
+
   // ---------- registry ----------
   const byId = new Map(list.map((e) => [e.id, e]));
-  const CATEGORY_ORDER = ['Lines', 'Holiday', 'Color', 'Nature', 'Party', 'Music', 'Text & Media', 'Tools'];
+  const CATEGORY_ORDER = ['Lines', 'Holiday', 'Textures', 'Color', 'Nature', 'Party', 'Music', 'Text & Media', 'Tools'];
 
   function get(id) { return byId.get(id) || byId.get('solid'); }
 
@@ -1275,8 +1378,8 @@
 
   // Plain data copy of the schema (safe to JSON / send over the network)
   function meta() {
-    return list.map((e) => ({ id: e.id, name: e.name, category: e.category, params: e.params }));
+    return list.map((e) => ({ id: e.id, name: e.name, category: e.category, gpu: !!e.gpu, params: e.params }));
   }
 
-  return { list, get, withDefaults, meta, CATEGORY_ORDER, PALETTES, util: { rgb, rgba, mix, hsl, clamp, lerp, fract, hash } };
+  return { list, get, withDefaults, meta, CATEGORY_ORDER, PALETTES, GLSL_LIB, util: { rgb, rgba, mix, hsl, clamp, lerp, fract, hash } };
 });

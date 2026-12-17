@@ -72,6 +72,25 @@
 
       <section class="card">
         <div class="card-head">
+          <h2>Picture</h2>
+          <select id="quality" title="Higher quality looks sharper but needs a faster computer">
+            <option value="low">Fast</option>
+            <option value="high">High quality</option>
+            <option value="ultra">Ultra (sharpest)</option>
+          </select>
+        </div>
+        <label class="row range">
+          <span class="lbl">Glow <span class="val" id="glow-val"></span></span>
+          <input type="range" id="glow" min="0" max="3" step="0.05">
+        </label>
+        <label class="row range">
+          <span class="lbl">Glow size <span class="val" id="glow-size-val"></span></span>
+          <input type="range" id="glow-size" min="0" max="1" step="0.05">
+        </label>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
           <h2>Scenes</h2>
           <button class="btn small" id="btn-scene-save" title="Save what is showing now as a scene">+ Save current</button>
         </div>
@@ -159,9 +178,9 @@
 
   <script src="../shared/effects.js"></script>
   <script src="../shared/store.js"></script>
-  <script src="../shared/engine.js"></script>
+  <script type="module" src="../shared/engine.js"></script>
   <script src="../shared/bridge.js"></script>
   <script src="../shared/ui.js"></script>
-  <script src="control.js"></script>
+  <script type="module" src="control.js"></script>
 </body>
 </html>

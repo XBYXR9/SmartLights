@@ -7,7 +7,9 @@
 ## What it does
 
 - **Map any object.** Add a shape for each flat side of your object and drag its 4 corners onto the real corners. The picture bends to fit (perspective "corner-pin" warping). Corners snap to each other so faces line up perfectly.
-- **24 built-in effects:** Neon Grid, Outline Chase, Scanner, Candy Stripes, String Lights, Snowfall, Fireplace (with stockings 🧦), Twinkle Stars, Solid, Gradient, Rainbow, Pulse, Strobe, Plasma, Fire, Northern Lights, Ocean Waves, Fireworks, Digital Rain, Warp Speed, Equalizer, Sound Glow, Text, and your own **images and videos**.
+- **33 built-in effects:** Neon Grid, Outline Chase, Scanner, Candy Stripes, String Lights, Snowfall, Fireplace (with stockings 🧦), Twinkle Stars, Solid, Gradient, Rainbow, Pulse, Strobe, Plasma, Fire, Northern Lights, Ocean Waves, Fireworks, Digital Rain, Warp Speed, Equalizer, Sound Glow, Text, Test Pattern, and your own **images and videos**.
+- **Realistic textures:** Brick Wall, Wood, Marble, Frost & Ice, Gift Wrap, Lava Lamp, Galaxy and Pool Water, drawn live on the graphics card.
+- **Real glow (bloom):** bright lights softly glow like real neon. Change the glow strength and size, and pick a quality level (Fast / High / Ultra) to match your computer.
 - **Every effect is adjustable:** colors, speed, size, density and more.
 - **Shapes:** box, circle, triangle and rounded, with soft edges, opacity, blend modes, rotate and mirror.
 - **Scenes:** save a look and switch with one click (or keys 1-9), with smooth crossfades. **Auto-play** cycles scenes for a hands-free show.
@@ -63,6 +65,10 @@ npm run web       # web version at http://localhost:5173
 npm run dist      # build an installer for your computer (into dist/)
 ```
 
+## Black screen?
+
+If the projector or preview stays black (old or unusual graphics drivers), use **View → Use software graphics** in the menu. The app restarts and draws with the processor instead of the graphics card.
+
 ## Making a release (for maintainers)
 
 On GitHub, go to **Releases → Draft a new release**, type a new tag like `v1.0.0` (target: `main`), and press **Publish release**. GitHub then builds the Windows, Mac and Linux installers (about 10 minutes) and attaches them to that release.
@@ -71,8 +77,9 @@ The web version deploys to GitHub Pages from `main` once you set **Settings → 
 
 ## How it works (for the curious)
 
-- `app/shared/effects.js`: every effect is a small function that draws one frame on a canvas. Adding a new effect means adding one object to this file, and its settings panel is built automatically.
-- `app/shared/engine.js`: draws each shape's effect and warps it onto the 4 corners with a perspective transform (a CSS `matrix3d` homography, so the graphics card does the work).
+- `app/shared/effects.js`: every effect is either a small GPU shader (GLSL) or a function that draws on a canvas. Adding a new effect means adding one object to this file, and its settings panel is built automatically.
+- `app/shared/engine.js`: renders everything with [three.js](https://threejs.org) (WebGL). Each shape is warped onto its 4 corners with a perspective transform in a shader, then a bloom pass adds the glow.
+- `app/vendor/three/`: a copy of three.js (MIT), refreshed with `node scripts/vendor-three.js`.
 - `app/shared/store.js`: the show (shapes, scenes, settings) plus undo/redo.
 - `app/main.js`: the Electron app (windows, files, projector screen selection).
 - `app/server.js`: the phone-remote web server (local network only, PIN protected).
