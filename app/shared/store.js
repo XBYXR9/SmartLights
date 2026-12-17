@@ -17,7 +17,64 @@
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
 
-  const SHAPES = ['quad', 'ellipse', 'triangle', 'rounded'];
+  const SHAPES = ['quad', 'ellipse', 'triangle', 'rounded', 'custom'];
+  const HEX = /^#[0-9a-f]{6}$/i;
+  const ID = /^[A-Za-z0-9_-]{1,40}$/;
+  const MAX_POINTS = 32;
+
+  // A star: the starting outline for a new custom shape.
+  function defaultPoints() {
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.2 : 0.48;
+      pts.push([+(0.5 + Math.cos(a) * r).toFixed(4), +(0.53 + Math.sin(a) * r).toFixed(4)]);
+    }
+    return pts;
+  }
+
+  function normalizePoints(pts) {
+    if (!Array.isArray(pts)) return null;
+    const out = pts.slice(0, MAX_POINTS)
+      .filter((c) => Array.isArray(c))
+      .map((c) => [clamp(num(c[0], 0.5), 0, 1), clamp(num(c[1], 0.5), 0, 1)]);
+    return out.length >= 3 ? out : null;
+  }
+
+  const str = (v, max, d) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : d);
+  const cleanId = (v, p) => (typeof v === 'string' && ID.test(v) ? v : uid(p));
+
+  // Shader code the user wrote.
+  function normalizeCustomEffects(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    return list.filter((x) => x && typeof x === 'object' && typeof x.glsl === 'string').slice(0, 100).map((x) => {
+      let id = cleanId(x.id, 'x');
+      while (seen.has(id)) id = uid('x');
+      seen.add(id);
+      return { id, name: str(x.name, 40, 'My shader'), glsl: x.glsl.slice(0, 40000) };
+    });
+  }
+
+  // Saved effect + settings ("My effects").
+  function normalizeMyEffects(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter((x) => x && typeof x === 'object' && typeof x.effect === 'string').slice(0, 200).map((x) => ({
+      id: cleanId(x.id, 'm'),
+      name: str(x.name, 40, 'My effect'),
+      effect: x.effect.slice(0, 60),
+      params: x.params && typeof x.params === 'object' ? clone(x.params) : {},
+    }));
+  }
+
+  // Color sets.
+  function normalizePalettes(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter((x) => x && typeof x === 'object' && Array.isArray(x.colors)).slice(0, 100).map((x) => ({
+      id: cleanId(x.id, 'p'),
+      name: str(x.name, 40, 'My colors'),
+      colors: x.colors.filter((c) => typeof c === 'string' && HEX.test(c)).slice(0, 8).map((c) => c.toLowerCase()),
+    })).filter((x) => x.colors.length >= 1);
+  }
   const BLENDS = ['normal', 'screen', 'lighter', 'multiply'];
 
   // Things that are "view settings" and should not fill up undo history.
@@ -51,6 +108,7 @@
       opacity: clamp(num(s.opacity, 1), 0, 1),
       blend: BLENDS.includes(s.blend) ? s.blend : 'normal',
       shape: SHAPES.includes(s.shape) ? s.shape : 'quad',
+      points: normalizePoints(s.points) || defaultPoints(),
       feather: clamp(num(s.feather, 0), 0, 0.5),
       rotate: [0, 90, 180, 270].includes(s.rotate) ? s.rotate : 0,
       flip: !!s.flip,
@@ -113,6 +171,9 @@
       surfaces,
       scenes,
       activeScene: typeof p.activeScene === 'string' ? p.activeScene : null,
+      customEffects: normalizeCustomEffects(p.customEffects),
+      myEffects: normalizeMyEffects(p.myEffects),
+      palettes: normalizePalettes(p.palettes),
     };
   }
 
@@ -242,6 +303,41 @@
         p.scenes = p.scenes.filter((x) => x.id !== a.id);
         if (p.activeScene === a.id) p.activeScene = null;
         return p;
+      // ----- custom things: shader code, saved effects, color sets
+      case 'custom:save': {
+        const item = normalizeCustomEffects([{ id: a.id, name: a.name, glsl: a.glsl }])[0];
+        if (!item) return p;
+        const i = p.customEffects.findIndex((x) => x.id === item.id);
+        if (i >= 0) p.customEffects[i] = item; else p.customEffects.push(item);
+        p.customEffects = normalizeCustomEffects(p.customEffects);
+        return p;
+      }
+      case 'custom:remove': {
+        p.customEffects = p.customEffects.filter((x) => x.id !== a.id);
+        const gone = 'custom:' + a.id;
+        for (const s of p.surfaces) if (s.effect === gone) { s.effect = 'maker'; s.params = {}; }
+        return p;
+      }
+      case 'my:save': {
+        const item = normalizeMyEffects([{ id: a.id, name: a.name, effect: a.effect, params: a.params }])[0];
+        if (!item) return p;
+        const i = p.myEffects.findIndex((x) => x.id === item.id);
+        if (i >= 0) p.myEffects[i] = item; else p.myEffects.push(item);
+        return p;
+      }
+      case 'my:remove':
+        p.myEffects = p.myEffects.filter((x) => x.id !== a.id);
+        return p;
+      case 'palette:save': {
+        const item = normalizePalettes([{ id: a.id, name: a.name, colors: a.colors }])[0];
+        if (!item) return p;
+        const i = p.palettes.findIndex((x) => x.id === item.id);
+        if (i >= 0) p.palettes[i] = item; else p.palettes.push(item);
+        return p;
+      }
+      case 'palette:remove':
+        p.palettes = p.palettes.filter((x) => x.id !== a.id);
+        return p;
       case 'scene:move': {
         const i = p.scenes.findIndex((x) => x.id === a.id);
         const j = i + (a.dir > 0 ? 1 : -1);
@@ -343,5 +439,5 @@
     return p.scenes[(i + 1) % p.scenes.length].id;
   }
 
-  return { createStore, normalizeProject, demoProject, newSurface, reduce, nextSceneId, uid };
+  return { createStore, normalizeProject, demoProject, newSurface, reduce, nextSceneId, uid, defaultPoints, MAX_POINTS };
 });

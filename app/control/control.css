@@ -113,3 +113,55 @@ body { display: flex; flex-direction: column; overflow: hidden; user-select: non
   .layout { grid-template-columns: 250px 1fr 310px; }
   .sliders { display: none; }
 }
+
+/* ---------- custom things ---------- */
+.fx-tile .tile-x { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: rgba(0,0,0,.7); color: #fff; font-size: 11px; line-height: 20px; padding: 0; cursor: pointer; display: none; }
+.fx-tile .tile-edit { right: 26px; }
+.fx-tile:hover .tile-x { display: block; }
+.fx-tile .tile-x:hover { background: #c0233c; }
+.fx-tile .tile-edit:hover { background: #1f6fd1; }
+.fx-tile.add { background: var(--bg2); border: 2px dashed var(--line); color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; }
+.fx-tile.add b { font-size: 18px; color: var(--accent); }
+.fx-tile.add:hover { border-color: var(--accent); color: var(--text); }
+.fx-tile .badge { position: absolute; top: 3px; left: 3px; font-size: 9px; background: rgba(0,0,0,.7); border-radius: 4px; padding: 1px 4px; color: #7cf7ff; }
+.fx-tile.broken::after { content: '⚠ has a mistake'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #ffb3c0; font-size: 11px; }
+
+.palettes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.pal { position: relative; display: flex; flex-direction: column; gap: 3px; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 5px; cursor: pointer; text-align: left; color: var(--text); font-size: 11px; }
+.pal:hover { border-color: var(--accent); }
+.pal .sw { display: flex; height: 14px; border-radius: 4px; overflow: hidden; }
+.pal .sw i { flex: 1; }
+.pal .tile-x { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 50%; border: 0; background: rgba(0,0,0,.7); color: #fff; font-size: 10px; padding: 0; cursor: pointer; display: none; }
+.pal:hover .tile-x { display: block; }
+.pal .tile-x:hover { background: #c0233c; }
+.shape-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 6px 0; }
+.shape-presets button { background: var(--bg2); border: 1px solid var(--line); border-radius: 7px; padding: 5px 2px; cursor: pointer; color: var(--text); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.shape-presets button:hover { border-color: #7cf7ff; }
+.shape-presets svg { width: 26px; height: 26px; }
+
+.shader-dlg { width: min(1180px, 96vw); max-height: 94vh; display: none; }
+.shader-dlg[open] { display: flex; flex-direction: column; }
+.shader-top { display: flex; gap: 8px; margin-bottom: 8px; }
+.shader-top #sh-name { flex: 1; font-weight: 600; }
+.shader-body { display: grid; grid-template-columns: 1fr 400px; gap: 12px; min-height: 0; flex: 1; }
+.code-wrap { position: relative; display: flex; background: #0a0c11; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; height: min(62vh, 620px); }
+.code-wrap .gutter { margin: 0; padding: 10px 8px 10px 10px; text-align: right; color: #4b5468; font: 12.5px/1.55 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; user-select: none; overflow: hidden; min-width: 34px; background: #0d1016; border-right: 1px solid #1a1f2a; }
+.code-wrap .gutter .err { color: #fff; background: #c0233c; border-radius: 3px; padding: 0 3px; }
+.code-wrap textarea { flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: #d6e2ff; padding: 10px; font: 12.5px/1.55 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; tab-size: 2; white-space: pre; overflow: auto; }
+.shader-side { display: flex; flex-direction: column; gap: 8px; overflow: auto; height: min(62vh, 620px); }
+.sh-preview-wrap { background: #000; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.sh-preview-wrap canvas { width: 100%; display: block; aspect-ratio: 16/10; }
+.sh-status { font-size: 12px; border-radius: 8px; padding: 6px 8px; background: var(--bg2); }
+.sh-status.ok { color: #7dffb0; }
+.sh-status.bad { color: #ffb3c0; background: #2a1016; }
+.sh-status ol { margin: 4px 0 0; padding-left: 18px; }
+.sh-status li { cursor: pointer; margin: 2px 0; }
+.sh-status li:hover { text-decoration: underline; }
+.cheat { font-size: 12px; color: var(--muted); background: var(--bg2); border-radius: 8px; padding: 6px 10px; }
+.cheat summary { cursor: pointer; color: var(--text); }
+.cheat code { color: #9fe3ff; font-size: 11.5px; }
+.cheat ul { padding-left: 18px; margin: 4px 0; }
+.sh-actions { margin-top: 10px; align-items: center; }
+.sh-actions .btn { flex: 0 0 auto; }
+.sh-actions .grow { flex: 1; }
+@media (max-width: 900px) { .shader-body { grid-template-columns: 1fr; } }

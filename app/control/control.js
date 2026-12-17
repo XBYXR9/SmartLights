@@ -3,6 +3,7 @@
   'use strict';
   const { h, buildParams } = window.SLUI;
   const FX = window.SLEffects;
+  const C = window.SLCustom;
   const bridge = window.SLBridge.create('control');
   const $ = (s) => document.querySelector(s);
 
@@ -32,6 +33,7 @@
     quality: 1,
     maxSize: 900,
     onCorners: (id, corners) => dispatch({ type: 'surface:update', id, changes: { corners } }),
+    onPoints: (id, points) => dispatch({ type: 'surface:update', id, changes: { points } }),
     onSelect: (id) => { selected = id; renderSurfaces(); renderInspector(); },
   });
   engine.start();
@@ -290,12 +292,15 @@
         state.surfaces.length ? null : h('button', { class: 'btn primary', onclick: () => addSurface('quad') }, '+ Add a shape')));
       return;
     }
-    // Only rebuild when the selection or effect changed; otherwise just update values
-    if (inspector.id === s.id && inspector.effect === s.effect && inspector.testPattern === tp) {
+    // Only rebuild when the selection, effect or your own effects/colors changed; otherwise just update values
+    const mine = customKey();
+    if (inspector.id === s.id && inspector.effect === s.effect && inspector.testPattern === tp && inspector.mine === mine && inspector.shape === s.shape) {
       updateInspectorValues(s);
       return;
     }
-    inspector = { id: s.id, effect: s.effect, testPattern: tp };
+    const keepScroll = inspector.id === s.id ? root.scrollTop : 0;
+    requestAnimationFrame(() => { root.scrollTop = keepScroll; });
+    inspector = { id: s.id, effect: s.effect, testPattern: tp, mine, shape: s.shape };
     root.innerHTML = '';
     for (const th of thumbs) if (th.dispose) th.dispose();
     thumbs.length = 0;
@@ -315,6 +320,7 @@
     const pick = h('section', { class: 'card' });
     pick.appendChild(h('div', { class: 'card-head' }, h('h2', null, 'Effect'),
       h('button', { class: 'btn small', title: 'Give every shape this effect and these settings', onclick: () => { dispatch({ type: 'surfaces:applyLook', effect: s.effect, params: s.params }); toast('Applied to all shapes'); } }, 'Use on all shapes')));
+    pick.appendChild(myEffectsSection(s));
     const cats = FX.CATEGORY_ORDER;
     for (const cat of cats) {
       const fxs = FX.list.filter((e) => e.category === cat && e.id !== 'testcard');
@@ -338,13 +344,23 @@
       const p = key === null ? value : { [key]: value };
       dispatch({ type: 'surface:update', id: s.id, changes: { params: p } });
     }, { pickMedia: bridge.pickMedia });
+    const custom = fx.custom ? state.customEffects.find((x) => 'custom:' + x.id === fx.id) : null;
     root.appendChild(h('section', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', null, fx.name + ' settings'),
         h('button', { class: 'btn small', title: 'Back to the default settings', onclick: () => dispatch({ type: 'surface:update', id: s.id, changes: { params: {} }, mergeParams: false }) }, 'Reset')),
-      paramsUI.el));
+      fx.custom && fx.check && !fx.check.ok ? h('p', { class: 'hint', style: { color: '#ffb3c0' } }, '⚠ This code has a mistake, so it shows nothing. Press "Edit code" to fix it.') : null,
+      fx.params.length ? paramsUI.el : h('p', { class: 'hint' }, 'This effect has no settings.'),
+      h('div', { class: 'btn-row', style: { marginTop: '8px' } },
+        h('button', { class: 'btn small', title: 'Keep this effect with these settings in "My effects"', onclick: () => saveMyEffect(s) }, '★ Save as my effect'),
+        custom
+          ? h('button', { class: 'btn small', title: 'Change the code of this effect', onclick: () => editShader(custom) }, '✎ Edit code')
+          : fx.gpu ? h('button', { class: 'btn small', title: 'Make your own copy of this effect and change its code', onclick: () => copyAsCode(fx) }, '</> Edit as code') : null)));
+
+    // --- colors
+    if (C.colorKeys(fx).length) root.appendChild(colorsCard(s, fx));
 
     // --- shape settings
-    const shapeSeg = segmented([['quad', 'Box'], ['ellipse', 'Circle'], ['triangle', 'Triangle'], ['rounded', 'Rounded']], s.shape, (v) => dispatch({ type: 'surface:update', id: s.id, changes: { shape: v } }));
+    const shapeSeg = segmented([['quad', 'Box'], ['ellipse', 'Circle'], ['triangle', 'Triangle'], ['rounded', 'Rounded'], ['custom', 'Custom']], s.shape, (v) => dispatch({ type: 'surface:update', id: s.id, changes: { shape: v } }));
     shapeSeg.dataset.k = 'shape';
     const rotSeg = segmented([[0, '0°'], [90, '90°'], [180, '180°'], [270, '270°']], s.rotate, (v) => dispatch({ type: 'surface:update', id: s.id, changes: { rotate: +v } }));
     rotSeg.dataset.k = 'rotate';
@@ -364,11 +380,164 @@
     root.appendChild(h('section', { class: 'card' },
       h('h2', null, 'Shape'),
       shapeSeg,
+      s.shape === 'custom' ? customShapeTools(s) : null,
       h('div', { class: 'row' }, h('span', { class: 'lbl' }, 'Turn content'), rotSeg),
       shapeUI.el,
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn small', onclick: () => dispatch({ type: 'surface:resetCorners', id: s.id }) }, 'Reset corners'),
         h('button', { class: 'btn small', onclick: () => { engine.selectedCorner = null; engine.drawOverlay(); } }, 'Select whole shape'))));
+  }
+
+  // ---------------------------------------------------------------- your own things
+  function hashStr(str) { let x = 0; for (let i = 0; i < str.length; i++) x = (x * 31 + str.charCodeAt(i)) | 0; return x; }
+  function customKey() {
+    return [
+      state.customEffects.map((x) => x.id + ':' + x.name + ':' + hashStr(x.glsl)).join(','),
+      state.myEffects.map((x) => x.id + ':' + x.name).join(','),
+      state.palettes.map((x) => x.id + ':' + x.colors.join('')).join(','),
+    ].join('|');
+  }
+
+  function myEffectsSection(s) {
+    const wrap = h('div');
+    wrap.appendChild(h('div', { class: 'fx-cat' }, 'My effects'));
+    const grid = h('div', { class: 'fx-grid' });
+    // shaders you wrote
+    for (const item of state.customEffects) {
+      const id = 'custom:' + item.id;
+      const def = window.SLEngine.resolveFx(id);
+      const c = h('canvas', { width: 128, height: 80 });
+      const tile = h('div', { class: 'fx-tile' + (id === s.effect ? ' sel' : '') + (def.id === 'broken' ? ' broken' : ''), title: item.name + ' (your code)', role: 'button', tabindex: 0 },
+        c, h('span', null, item.name), h('i', { class: 'badge' }, '</>'),
+        h('button', { class: 'tile-x tile-edit', title: 'Edit code', onclick: (e) => { e.stopPropagation(); editShader(item); } }, '✎'),
+        h('button', { class: 'tile-x', title: 'Delete', onclick: (e) => { e.stopPropagation(); if (confirm(`Delete "${item.name}"? (You can Undo.)`)) dispatch({ type: 'custom:remove', id: item.id }); } }, '✕'));
+      tile.addEventListener('click', () => dispatch({ type: 'surface:update', id: s.id, changes: { effect: id } }));
+      thumbs.push(new window.SLEngine.Thumb(c, id, id === s.effect ? s.params : {}));
+      grid.appendChild(tile);
+    }
+    // saved looks
+    for (const item of state.myEffects) {
+      const c = h('canvas', { width: 128, height: 80 });
+      const tile = h('div', { class: 'fx-tile', title: `${item.name} (${FX.get(item.effect).name})`, role: 'button', tabindex: 0 },
+        c, h('span', null, item.name), h('i', { class: 'badge' }, '★'),
+        h('button', { class: 'tile-x', title: 'Delete', onclick: (e) => { e.stopPropagation(); dispatch({ type: 'my:remove', id: item.id }); toast(`Deleted "${item.name}" (Ctrl+Z to undo)`); } }, '✕'));
+      tile.addEventListener('click', () => dispatch({ type: 'surface:update', id: s.id, changes: { effect: item.effect, params: JSON.parse(JSON.stringify(item.params)) }, mergeParams: false }));
+      thumbs.push(new window.SLEngine.Thumb(c, item.effect, item.params));
+      grid.appendChild(tile);
+    }
+    const add = h('button', { class: 'fx-tile add', type: 'button', title: 'Write your own effect in shader code', onclick: () => editShader(null) }, h('b', null, '</>'), 'Write code');
+    grid.appendChild(add);
+    if (!state.myEffects.length) {
+      grid.appendChild(h('button', { class: 'fx-tile add', type: 'button', title: 'Keep the effect and settings of this shape', onclick: () => saveMyEffect(s) }, h('b', null, '★'), 'Save this look'));
+    }
+    wrap.appendChild(grid);
+    return wrap;
+  }
+
+  function saveMyEffect(s) {
+    const fx = FX.get(s.effect);
+    const name = prompt('Name your effect:', fx.name + ' (mine)');
+    if (name === null) return;
+    dispatch({ type: 'my:save', id: window.SLStore.uid('m'), name: name.trim() || fx.name, effect: s.effect, params: JSON.parse(JSON.stringify(s.params || {})) });
+    toast('Saved to "My effects" ★');
+  }
+
+  function editShader(item) {
+    const s = sel();
+    C.openEditor({
+      id: item ? item.id : null,
+      name: item ? item.name : '',
+      glsl: item ? item.glsl : '',
+      canUse: !!s,
+      audio: () => engine.audio,
+      onSave: (it, use, ok) => {
+        const id = it.id || window.SLStore.uid('x');
+        dispatch({ type: 'custom:save', id, name: it.name, glsl: it.glsl });
+        const cur = sel();
+        if (use && cur) dispatch({ type: 'surface:update', id: cur.id, changes: { effect: 'custom:' + id } });
+        toast(ok ? `Saved "${it.name}"` : `Saved "${it.name}", but it has a mistake so it shows nothing yet`, ok ? '' : 'error');
+        return id;
+      },
+      onDelete: (id) => { dispatch({ type: 'custom:remove', id }); toast('Deleted (Ctrl+Z to undo)'); },
+    });
+  }
+
+  function copyAsCode(fx) {
+    const s = sel();
+    C.openEditor({
+      id: null, name: fx.name + ' (my copy)', glsl: FX.toCode(fx.id), canUse: !!s, audio: () => engine.audio,
+      onSave: (it, use, ok) => {
+        const id = it.id || window.SLStore.uid('x');
+        dispatch({ type: 'custom:save', id, name: it.name, glsl: it.glsl });
+        const cur = sel();
+        if (use && cur) dispatch({ type: 'surface:update', id: cur.id, changes: { effect: 'custom:' + id } });
+        toast(ok ? `Saved "${it.name}"` : `Saved "${it.name}", but it has a mistake`, ok ? '' : 'error');
+        return id;
+      },
+      onDelete: (id) => dispatch({ type: 'custom:remove', id }),
+    });
+  }
+
+  function colorsCard(s, fx) {
+    const apply = (colors, all) => {
+      if (all) {
+        for (const x of state.surfaces) {
+          const f = FX.get(x.effect);
+          if (C.colorKeys(f).length) dispatch({ type: 'surface:update', id: x.id, changes: { params: C.paletteParams(f, colors) } });
+        }
+        toast('Colors put on every shape');
+      } else dispatch({ type: 'surface:update', id: s.id, changes: { params: C.paletteParams(fx, colors) } });
+    };
+    const chip = (pal, mine) => {
+      const b = h('button', { class: 'pal', type: 'button', title: 'Click: use these colors · Shift+click: use on every shape' },
+        h('span', { class: 'sw' }, pal.colors.map((c) => h('i', { style: { background: c } }))),
+        h('span', null, pal.name),
+        mine ? h('span', { class: 'tile-x', title: 'Delete', role: 'button', onclick: (e) => { e.stopPropagation(); dispatch({ type: 'palette:remove', id: pal.id }); } }, '✕') : null);
+      b.addEventListener('click', (e) => apply(pal.colors, e.shiftKey));
+      return b;
+    };
+    const mineGrid = h('div', { class: 'palettes' }, state.palettes.map((p) => chip(p, true)));
+    const builtGrid = h('div', { class: 'palettes' }, C.PALETTES.map((p) => chip(p, false)));
+    const saveBtn = h('button', { class: 'btn small', title: 'Keep the colors of this shape as a color set', onclick: () => {
+      const colors = C.currentColors(fx, FX.withDefaults(s.effect, sel().params));
+      if (!colors.length) return;
+      const name = prompt('Name these colors:', 'My colors');
+      if (name === null) return;
+      dispatch({ type: 'palette:save', id: window.SLStore.uid('p'), name: name.trim() || 'My colors', colors });
+      toast('Color set saved');
+    } }, '+ Save these colors');
+    const shuffle = h('button', { class: 'btn small', title: 'Random nice colors', onclick: () => {
+      const base = Math.random() * 360;
+      const colors = [0, 1, 2].map((i) => hslHex((base + i * (90 + Math.random() * 60)) % 360, 90, 58));
+      apply(colors, false);
+    } }, '🎲 Surprise me');
+    return h('section', { class: 'card' },
+      h('h2', null, 'Colors'),
+      h('div', { class: 'btn-row', style: { margin: '8px 0 2px' } }, shuffle, saveBtn),
+      state.palettes.length ? h('div', { class: 'fx-cat' }, 'My colors') : null,
+      state.palettes.length ? mineGrid : null,
+      h('div', { class: 'fx-cat' }, 'Color sets'),
+      builtGrid,
+      h('p', { class: 'hint' }, 'Tip: Shift+click a color set to put it on every shape.'));
+  }
+
+  function hslHex(hh, ss, ll) {
+    ss /= 100; ll /= 100;
+    const k = (n) => (n + hh / 30) % 12;
+    const a = ss * Math.min(ll, 1 - ll);
+    const f = (n) => ll - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    return '#' + [f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+  }
+
+  function customShapeTools(s) {
+    const grid = h('div', { class: 'shape-presets' }, C.SHAPE_PRESETS.map((p) => {
+      const b = h('button', { type: 'button', title: p.name }, C.shapeIcon(p.points), p.name);
+      b.addEventListener('click', () => dispatch({ type: 'surface:update', id: s.id, changes: { points: p.points.map((c) => c.slice()) } }));
+      return b;
+    }));
+    return h('div', null,
+      grid,
+      h('p', { class: 'hint' }, 'Drag the small blue diamonds in the preview to change the outline. Double-click a line to add a point, double-click a point to remove it.'));
   }
 
   function updateInspectorValues(s) {

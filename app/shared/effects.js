@@ -1362,11 +1362,165 @@ vec4 effect(vec2 uv, vec2 res, float t){
 }`,
   });
 
+  // A "make your own" effect: pick a pattern, a motion and colors. No code needed.
+  gpu({
+    id: 'maker', name: 'Pattern Maker', category: 'Create',
+    params: [
+      P.select('pattern', 'Pattern', [
+        { value: 'stripes', label: 'Stripes' }, { value: 'rings', label: 'Rings' }, { value: 'checker', label: 'Checkers' },
+        { value: 'dots', label: 'Dots' }, { value: 'waves', label: 'Waves' }, { value: 'spiral', label: 'Spiral' },
+        { value: 'rays', label: 'Sun rays' }, { value: 'zigzag', label: 'Zigzag' }, { value: 'clouds', label: 'Clouds' },
+      ], 'stripes'),
+      P.select('motion', 'Motion', [
+        { value: 'still', label: 'Still' }, { value: 'slide', label: 'Slide' }, { value: 'spin', label: 'Spin' },
+        { value: 'pulse', label: 'Pulse' }, { value: 'zoom', label: 'Zoom' },
+      ], 'slide'),
+      P.color('c1', 'Color 1', '#00e5ff'),
+      P.color('c2', 'Color 2', '#ff2bd6'),
+      P.color('bg', 'Background', '#05010f'),
+      P.bool('rainbow', 'Rainbow colors', false),
+      P.range('count', 'How many', 1, 40, 0.5, 8),
+      P.range('size', 'Thickness', 0.05, 1, 0.01, 0.5),
+      P.range('soft', 'Softness', 0, 1, 0.01, 0.1),
+      P.range('angle', 'Angle', 0, 360, 1, 0),
+      P.range('move', 'Motion speed', 0, 3, 0.05, 1),
+    ],
+    glsl: `
+vec4 effect(vec2 uv, vec2 res, float t){
+  vec2 p = (uv - 0.5) * vec2(res.x / res.y, 1.0);
+  float mt = t * p_move;
+  p = rot2(p, -radians(p_angle) - (is(p_motion, 2.0) ? mt * 0.5 : 0.0));
+  if (is(p_motion, 4.0)) p *= 1.0 / (1.0 + 0.35 * fract(mt * 0.15)) ;
+  float phase = (is(p_motion, 1.0) || is(p_motion, 4.0)) ? mt * 0.5 : 0.0;
+  float n = p_count;
+  float v = 0.0, mask = 0.0;
+  float soft = p_soft * 0.5;
+  if (is(p_pattern, 2.0)) {
+    vec2 q = p * n + vec2(phase, 0.0);
+    float s = sin(PI * q.x) * sin(PI * q.y);
+    float w = max(fwidth(s), soft * 2.0 + 0.001);
+    mask = smoothstep(-w, w, s);
+    v = floor(q.x) + floor(q.y);
+  } else if (is(p_pattern, 3.0)) {
+    vec2 q = p * n + vec2(phase, phase * 0.3);
+    vec2 f = fract(q) - 0.5;
+    float d = length(f) - p_size * 0.5;
+    float w = max(fwidth(d), soft * 0.5 + 0.0005);
+    mask = 1.0 - smoothstep(-w, w, d);
+    v = floor(q.x) * 3.0 + floor(q.y);
+  } else {
+    float r = length(p), a = atan(p.y, p.x);
+    if (is(p_pattern, 0.0)) v = p.x * n;
+    else if (is(p_pattern, 1.0)) v = r * n * 2.0;
+    else if (is(p_pattern, 4.0)) v = (p.y + 0.08 * sin(p.x * 9.0 + mt * 1.5)) * n;
+    else if (is(p_pattern, 5.0)) v = a / TAU * floor(max(n * 0.25, 1.0)) * 2.0 + r * n * 2.0;
+    else if (is(p_pattern, 6.0)) v = a / TAU * floor(n) * 2.0;
+    else if (is(p_pattern, 7.0)) v = p.y * n + abs(fract(p.x * n * 0.5) - 0.5) * 2.0;
+    else v = fbm(p * n * 0.4 + vec2(mt * 0.1, 0.0)) * 3.0;
+    v -= phase;
+    float d = abs(fract(v) - 0.5) * 2.0;
+    float w = max(fwidth(d) * 0.75, soft) + 0.0005;
+    mask = 1.0 - smoothstep(p_size - w, p_size + w, d);
+    v = floor(v + 0.5);
+  }
+  vec3 col = mod(abs(v), 2.0) < 0.5 ? p_c1 : p_c2;
+  if (p_rainbow > 0.5) col = hsv2rgb(vec3(fract(v * 0.13 + mt * 0.05), 0.85, 1.0));
+  vec3 c = mix(p_bg, col, mask);
+  if (is(p_motion, 3.0)) c *= 0.55 + 0.45 * (0.5 + 0.5 * sin(mt * 3.0));
+  return solid(c);
+}`,
+  });
+
   // ---------- registry ----------
   const byId = new Map(list.map((e) => [e.id, e]));
-  const CATEGORY_ORDER = ['Lines', 'Holiday', 'Textures', 'Color', 'Nature', 'Party', 'Music', 'Text & Media', 'Tools'];
+  const CATEGORY_ORDER = ['Create', 'Lines', 'Holiday', 'Textures', 'Color', 'Nature', 'Party', 'Music', 'Text & Media', 'Tools'];
 
-  function get(id) { return byId.get(id) || byId.get('solid'); }
+  // ---------- custom shader effects (written by the user) ----------
+  // Settings are declared with comment lines at the top of the code:
+  //   //@ color  tint   #ff3366        Tint color
+  //   //@ slider amount 0 1 0.5        Amount
+  //   //@ toggle sparkle on            Sparkle
+  // and are used in the code as p_tint, p_amount, p_sparkle.
+  const CUSTOM_PREFIX = 'custom:';
+  const custom = new Map(); // id -> def
+  const KEY_RE = /^[A-Za-z][A-Za-z0-9_]{0,23}$/;
+
+  function parseShaderParams(glsl) {
+    const params = [];
+    const errors = [];
+    const seen = new Set();
+    String(glsl || '').split('\n').forEach((line, i) => {
+      const m = line.match(/^\s*\/\/@\s*(\w+)\s+(.*)$/);
+      if (!m) return;
+      const kind = m[1].toLowerCase();
+      const parts = m[2].trim().split(/\s+/);
+      const key = parts[0];
+      const err = (msg) => errors.push({ line: i + 1, msg });
+      if (!key || !KEY_RE.test(key)) return err(`Setting name "${key || ''}" must start with a letter and use only letters, numbers and _`);
+      if (seen.has(key)) return err(`There are two settings called "${key}"`);
+      if (params.length >= 16) return err('At most 16 settings');
+      let p;
+      if (kind === 'color') {
+        const def = /^#[0-9a-f]{6}$/i.test(parts[1] || '') ? parts[1].toLowerCase() : null;
+        if (!def) return err('Write a color like: //@ color tint #ff3366 Tint');
+        p = P.color(key, parts.slice(2).join(' ') || key, def);
+      } else if (kind === 'slider') {
+        const [min, max, d] = parts.slice(1, 4).map(Number);
+        if (![min, max, d].every(isFinite) || max <= min) return err('Write a slider like: //@ slider amount 0 1 0.5 Amount');
+        p = P.range(key, parts.slice(4).join(' ') || key, min, max, +((max - min) / 200).toPrecision(2), clamp(d, min, max));
+      } else if (kind === 'toggle') {
+        const on = /^(on|true|yes|1)$/i.test(parts[1] || '');
+        const hasDef = /^(on|off|true|false|yes|no|1|0)$/i.test(parts[1] || '');
+        p = P.bool(key, parts.slice(hasDef ? 2 : 1).join(' ') || key, on);
+      } else {
+        return err(`Unknown setting type "${kind}". Use color, slider or toggle.`);
+      }
+      seen.add(key);
+      params.push(p);
+    });
+    return { params, errors };
+  }
+
+  // Keep the custom effects in step with the show. Effects whose code did not
+  // change keep the same object, so nothing is recompiled.
+  function setCustom(items) {
+    const keep = new Set();
+    for (const it of Array.isArray(items) ? items : []) {
+      if (!it || typeof it.id !== 'string') continue;
+      const id = CUSTOM_PREFIX + it.id;
+      keep.add(id);
+      let d = custom.get(id);
+      if (!d || d.glsl !== it.glsl) {
+        const parsed = parseShaderParams(it.glsl);
+        d = { id, name: it.name || 'My shader', category: 'My Effects', gpu: true, custom: true, glsl: String(it.glsl || ''), params: parsed.params, paramErrors: parsed.errors };
+        custom.set(id, d);
+      }
+      d.name = it.name || 'My shader';
+    }
+    for (const id of [...custom.keys()]) if (!keep.has(id)) custom.delete(id);
+  }
+
+  function customList() { return [...custom.values()]; }
+
+  // Turn a built-in GPU effect into editable code (a starting point for your own).
+  function toCode(id) {
+    const fx = get(id);
+    if (!fx.gpu) return null;
+    const lines = [`// ${fx.name}: your own copy. Change anything you like!`];
+    for (const p of fx.params) {
+      if (p.type === 'color') lines.push(`//@ color ${p.key} ${p.default} ${p.label}`);
+      else if (p.type === 'range') lines.push(`//@ slider ${p.key} ${p.min} ${p.max} ${p.default} ${p.label}`);
+      else if (p.type === 'bool') lines.push(`//@ toggle ${p.key} ${p.default ? 'on' : 'off'} ${p.label}`);
+      else if (p.type === 'select') {
+        const i = Math.max(0, p.options.findIndex((o) => (typeof o === 'object' ? o.value : o) === p.default));
+        lines.push(`//@ slider ${p.key} 0 ${p.options.length - 1} ${i} ${p.label} (${p.options.map((o) => (typeof o === 'object' ? o.label : o)).join(' / ')})`);
+      }
+    }
+    return lines.join('\n') + '\n' + fx.glsl.replace(/^\n+/, '');
+  }
+
+  function get(id) { return byId.get(id) || custom.get(id) || byId.get('solid'); }
+  function has(id) { return byId.has(id) || custom.has(id); }
 
   function withDefaults(id, params) {
     const fx = get(id);
@@ -1381,5 +1535,5 @@ vec4 effect(vec2 uv, vec2 res, float t){
     return list.map((e) => ({ id: e.id, name: e.name, category: e.category, gpu: !!e.gpu, params: e.params }));
   }
 
-  return { list, get, withDefaults, meta, CATEGORY_ORDER, PALETTES, GLSL_LIB, util: { rgb, rgba, mix, hsl, clamp, lerp, fract, hash } };
+  return { list, get, has, withDefaults, meta, setCustom, customList, parseShaderParams, toCode, CUSTOM_PREFIX, CATEGORY_ORDER, PALETTES, GLSL_LIB, util: { rgb, rgba, mix, hsl, clamp, lerp, fract, hash } };
 });

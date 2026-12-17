@@ -169,8 +169,53 @@
         <li>Press <b>📱 Phone remote</b>, turn it on and scan the QR code to control everything from your phone.</li>
         <li>Turn off "Edit on projector" when you're done, and enjoy. <b>Save</b> your show so you can open it again next time.</li>
       </ol>
+      <p class="hint">Make it yours: pick <b>Custom</b> under Shape to draw any outline (star, heart, tree…). Use <b>Colors</b> to recolor with one click. <b>★ Save as my effect</b> keeps a look. <b>Write code</b> lets you program your own effect.</p>
       <p class="hint">Tips: a darker room looks way better. Circle and triangle shapes are good for wreaths and trees. "Soft edges" blends a shape into the wall. "React to music" makes a shape pulse with sound.</p>
       <p class="hint">SmartLights is free and open source. No account and no subscription, forever.</p>
+    </div>
+  </dialog>
+
+  <!-- Shader code editor -->
+  <dialog id="dlg-shader" class="dialog shader-dlg">
+    <form method="dialog" class="dlg-head"><h2>⌨️ Write your own effect</h2><button class="btn icon" title="Close">✕</button></form>
+    <div class="shader-top">
+      <input id="sh-name" type="text" maxlength="40" placeholder="Name your effect" spellcheck="false">
+      <select id="sh-template" title="Start from an example">
+        <option value="">Start from an example…</option>
+      </select>
+    </div>
+    <div class="shader-body">
+      <div class="code-wrap">
+        <pre class="gutter" id="sh-gutter" aria-hidden="true"></pre>
+        <textarea id="sh-code" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea>
+      </div>
+      <div class="shader-side">
+        <div class="sh-preview-wrap"><canvas id="sh-preview" width="480" height="300"></canvas></div>
+        <div id="sh-status" class="sh-status"></div>
+        <div id="sh-params"></div>
+        <details class="cheat">
+          <summary>Cheat sheet</summary>
+          <p>Your code runs on the graphics card for <b>every pixel</b>. Write a function that returns the pixel's color:</p>
+          <code>vec4 effect(vec2 uv, vec2 res, float t)</code>
+          <ul>
+            <li><code>uv</code> position in the shape, 0 to 1 (top-left is 0,0)</li>
+            <li><code>res</code> shape size in pixels</li>
+            <li><code>t</code> time in seconds</li>
+            <li><code>uLevel</code> music volume, <code>uBeat</code> beat (0 to 1), <code>uBands[16]</code> bass to treble</li>
+          </ul>
+          <p><b>Return</b> <code>solid(color)</code> for a solid picture, or <code>emit(color)</code> for light on black (it glows).</p>
+          <p><b>Helpers:</b> <code>noise(p)</code> <code>fbm(p)</code> <code>hash21(p)</code> <code>hsv2rgb(vec3(h,s,v))</code> <code>rot2(p, angle)</code> <code>fill(d)</code> <code>PI</code> <code>TAU</code></p>
+          <p><b>Settings</b> (they get sliders and color pickers):</p>
+          <code>//@ color tint #ff3366 Tint color<br>//@ slider amount 0 1 0.5 Amount<br>//@ toggle sparkle on Sparkle</code>
+          <p>Use them in your code as <code>p_tint</code>, <code>p_amount</code>, <code>p_sparkle</code>.</p>
+        </details>
+      </div>
+    </div>
+    <div class="btn-row sh-actions">
+      <button class="btn danger" id="sh-delete" type="button">Delete</button>
+      <span class="grow"></span>
+      <button class="btn" id="sh-save" type="button" title="Ctrl+S">Save</button>
+      <button class="btn primary" id="sh-use" type="button">Save &amp; use on this shape</button>
     </div>
   </dialog>
 
@@ -181,6 +226,7 @@
   <script type="module" src="../shared/engine.js"></script>
   <script src="../shared/bridge.js"></script>
   <script src="../shared/ui.js"></script>
+  <script src="custom.js"></script>
   <script type="module" src="control.js"></script>
 </body>
 </html>

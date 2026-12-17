@@ -76,6 +76,7 @@
   function onState(s) {
     const prevAspect = state && state.global.outputAspect;
     state = s;
+    FX.setCustom(s.customEffects);
     if (!selected || !s.surfaces.some((x) => x.id === selected)) selected = s.surfaces[0] ? s.surfaces[0].id : null;
     engine.setProject(s);
     if (engine.selected !== selected) { engine.selected = selected; engine.drawOverlay(); }
@@ -122,7 +123,7 @@
     const box = $('#shape-panel');
     const s = state.surfaces.find((x) => x.id === selected);
     if (!s) { box.innerHTML = ''; panelKey = null; return; }
-    const key = s.id + '|' + s.effect;
+    const key = s.id + '|' + s.effect + '|' + FX.customList().map((d) => d.id + d.name).join(',');
     if (key === panelKey && paramsUI) {
       paramsUI.update(FX.withDefaults(s.effect, s.params));
       const vis = box.querySelector('[data-k=visible]');
@@ -136,7 +137,7 @@
     vis.dataset.k = 'visible';
     vis.addEventListener('change', () => send({ type: 'surface:update', id: s.id, changes: { visible: vis.checked } }));
     const list = h('div', { class: 'fx-list' });
-    for (const fx of FX.list) {
+    for (const fx of [...FX.customList(), ...FX.list]) {
       if (fx.id === 'testcard') continue;
       const b = h('button', { class: fx.id === s.effect ? 'on' : '', onclick: () => send({ type: 'surface:update', id: s.id, changes: { effect: fx.id } }) }, fx.name);
       b.dataset.fx = fx.id;

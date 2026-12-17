@@ -79,3 +79,62 @@ test('every effect has a valid schema with defaults', () => {
     }
   }
 });
+
+test('custom shapes, shaders, saved effects and color sets', () => {
+  const { createStore, normalizeProject } = require('../app/shared/store.js');
+  const FX = require('../app/shared/effects.js');
+  const st = createStore();
+  const id = st.state.surfaces[0].id;
+
+  // custom outline: kept inside 0..1, at least 3 points
+  st.dispatch({ type: 'surface:update', id, changes: { shape: 'custom', points: [[0, 0], [2, 0.5], [0.5, -1]] } });
+  assert.equal(st.state.surfaces[0].shape, 'custom');
+  assert.deepEqual(st.state.surfaces[0].points, [[0, 0], [1, 0.5], [0.5, 0]]);
+  st.dispatch({ type: 'surface:update', id, changes: { points: [[0, 0]] } });
+  assert.ok(st.state.surfaces[0].points.length >= 3, 'too few points falls back to the default outline');
+
+  // shader code
+  const glsl = '//@ color tint #ff0000 Tint\nvec4 effect(vec2 uv, vec2 res, float t){ return solid(p_tint); }';
+  st.dispatch({ type: 'custom:save', id: 'abc', name: 'Red', glsl });
+  st.dispatch({ type: 'surface:update', id, changes: { effect: 'custom:abc' } });
+  FX.setCustom(st.state.customEffects);
+  assert.equal(FX.get('custom:abc').name, 'Red');
+  assert.equal(FX.get('custom:abc').params[0].key, 'tint');
+  assert.equal(FX.withDefaults('custom:abc', {}).tint, '#ff0000');
+  st.dispatch({ type: 'custom:save', id: 'abc', name: 'Red 2', glsl });
+  assert.equal(st.state.customEffects.length, 1, 'saving again updates, not duplicates');
+  st.dispatch({ type: 'custom:remove', id: 'abc' });
+  assert.equal(st.state.customEffects.length, 0);
+  assert.equal(st.state.surfaces[0].effect, 'maker', 'shapes using a deleted shader get a working effect');
+  st.dispatch({ type: 'undo' });
+  assert.equal(st.state.customEffects.length, 1);
+
+  // saved effects and color sets
+  st.dispatch({ type: 'my:save', id: 'm1', name: 'Look', effect: 'plasma', params: { scale: 2 } });
+  st.dispatch({ type: 'palette:save', id: 'p1', name: 'Mine', colors: ['#FF0000', 'nope', '#00ff00'] });
+  assert.deepEqual(st.state.palettes[0].colors, ['#ff0000', '#00ff00']);
+  assert.equal(st.state.myEffects[0].params.scale, 2);
+
+  // a show file survives a save/open round trip, junk is cleaned
+  const again = normalizeProject(JSON.parse(JSON.stringify(st.state)));
+  assert.equal(again.customEffects[0].glsl, glsl);
+  const junk = normalizeProject({ customEffects: [{ id: '../x', glsl: 5 }, null], myEffects: 'x', palettes: [{ colors: [] }] });
+  assert.deepEqual([junk.customEffects, junk.myEffects, junk.palettes], [[], [], []]);
+});
+
+test('shader settings lines are read correctly', () => {
+  const FX = require('../app/shared/effects.js');
+  const r = FX.parseShaderParams('//@ slider amt 0 2 1 Amount here\n//@ toggle on yes\n//@ color c #12345\n//@ slider amt 0 1 0');
+  assert.equal(r.params.length, 2);
+  assert.equal(r.params[0].label, 'Amount here');
+  assert.equal(r.params[1].default, true);
+  assert.equal(r.errors.length, 2);
+  assert.equal(r.errors[0].line, 3);
+  // every built-in GPU effect can be turned into editable code that keeps its settings
+  for (const fx of FX.list.filter((e) => e.gpu)) {
+    const code = FX.toCode(fx.id);
+    const p = FX.parseShaderParams(code);
+    assert.equal(p.errors.length, 0, fx.id);
+    assert.equal(p.params.length, fx.params.length, fx.id);
+  }
+});

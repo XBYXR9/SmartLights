@@ -7,11 +7,17 @@
 ## What it does
 
 - **Map any object.** Add a shape for each flat side of your object and drag its 4 corners onto the real corners. The picture bends to fit (perspective "corner-pin" warping). Corners snap to each other so faces line up perfectly.
-- **33 built-in effects:** Neon Grid, Outline Chase, Scanner, Candy Stripes, String Lights, Snowfall, Fireplace (with stockings 🧦), Twinkle Stars, Solid, Gradient, Rainbow, Pulse, Strobe, Plasma, Fire, Northern Lights, Ocean Waves, Fireworks, Digital Rain, Warp Speed, Equalizer, Sound Glow, Text, Test Pattern, and your own **images and videos**.
+- **34 built-in effects:** Neon Grid, Outline Chase, Scanner, Candy Stripes, String Lights, Snowfall, Fireplace (with stockings 🧦), Twinkle Stars, Solid, Gradient, Rainbow, Pulse, Strobe, Plasma, Fire, Northern Lights, Ocean Waves, Fireworks, Digital Rain, Warp Speed, Equalizer, Sound Glow, Text, Test Pattern, Pattern Maker, and your own **images and videos**.
 - **Realistic textures:** Brick Wall, Wood, Marble, Frost & Ice, Gift Wrap, Lava Lamp, Galaxy and Pool Water, drawn live on the graphics card.
 - **Real glow (bloom):** bright lights softly glow like real neon. Change the glow strength and size, and pick a quality level (Fast / High / Ultra) to match your computer.
 - **Every effect is adjustable:** colors, speed, size, density and more.
-- **Shapes:** box, circle, triangle and rounded, with soft edges, opacity, blend modes, rotate and mirror.
+- **Make it your own:**
+  - **Pattern Maker:** build an effect without code. Pick a pattern (stripes, rings, checkers, dots, waves, spiral, rays, zigzag, clouds), a motion and colors.
+  - **Custom shapes:** draw any outline (star, heart, Christmas tree, arch, house, moon…) and drag its points right on the preview.
+  - **Color sets:** 12 ready-made color sets plus your own. One click recolors an effect (Shift+click recolors every shape).
+  - **My effects:** save any effect with your settings and reuse it with one click.
+  - **Write your own effects in code** (GLSL shaders) with a live preview, examples, a cheat sheet and clear error messages that point at the line. Any built-in effect can be opened as code too ("Edit as code").
+- **Shapes:** box, circle, triangle, rounded or any custom outline, with soft edges, opacity, blend modes, rotate and mirror.
 - **Scenes:** save a look and switch with one click (or keys 1-9), with smooth crossfades. **Auto-play** cycles scenes for a hands-free show.
 - **Music reactive:** listens to your mic. Shapes can pulse to the beat, and there are equalizer and sound effects.
 - **📱 Phone remote:** scan a QR code and control everything from your phone on the same Wi-Fi: scenes, effects, colors, blackout, even dragging corners. Protected by a PIN.
@@ -80,7 +86,8 @@ The web version deploys to GitHub Pages from `main` once you set **Settings → 
 - `app/shared/effects.js`: every effect is either a small GPU shader (GLSL) or a function that draws on a canvas. Adding a new effect means adding one object to this file, and its settings panel is built automatically.
 - `app/shared/engine.js`: renders everything with [three.js](https://threejs.org) (WebGL). Each shape is warped onto its 4 corners with a perspective transform in a shader, then a bloom pass adds the glow.
 - `app/vendor/three/`: a copy of three.js (MIT), refreshed with `node scripts/vendor-three.js`.
-- `app/shared/store.js`: the show (shapes, scenes, settings) plus undo/redo.
+- `app/shared/store.js`: the show (shapes, scenes, settings, your own effects and colors) plus undo/redo.
+- `app/control/custom.js`: shape outlines, color sets and the shader code editor.
 - `app/main.js`: the Electron app (windows, files, projector screen selection).
 - `app/server.js`: the phone-remote web server (local network only, PIN protected).
 

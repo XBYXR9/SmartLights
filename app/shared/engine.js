@@ -65,6 +65,19 @@ function homography(dst) {
   return m;
 }
 
+function invert3(m) {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (Math.abs(det) < 1e-12) return null;
+  const k = 1 / det;
+  return [A * k, -(b * i - c * h) * k, (b * f - c * e) * k, B * k, (a * i - c * g) * k, -(a * f - c * d) * k, C * k, -(a * h - b * g) * k, (a * e - b * d) * k];
+}
+function applyH(m, x, y) {
+  const w = m[6] * x + m[7] * y + m[8];
+  return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w];
+}
+
 function pointInPoly(x, y, pts) {
   let inside = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
@@ -99,7 +112,12 @@ void main() {
   gl_Position = vec4(ndc * p.z, 0.0, p.z);
 }`;
 
-const SHAPES = { quad: 0, ellipse: 1, triangle: 2, rounded: 3 };
+const SHAPES = { quad: 0, ellipse: 1, triangle: 2, rounded: 3, custom: 4 };
+const MAX_PTS = 32;
+const USER_MARK = '// <<USER CODE>>';
+
+// Used when a custom shader has a mistake: draw nothing instead of breaking the show.
+const BROKEN = { id: 'broken', name: 'Broken shader', gpu: true, params: [], glsl: 'vec4 effect(vec2 uv, vec2 res, float t){ return vec4(0.0); }' };
 
 function fragFor(fx) {
   const decl = fx.params
@@ -121,11 +139,34 @@ uniform float uFeather;
 uniform float uRot;
 uniform float uFlip;
 uniform sampler2D uTex;
+uniform vec2 uPts[${MAX_PTS}];
+uniform float uNPts;
 ${decl}
 ${FX.GLSL_LIB}
+${USER_MARK}
 ${body}
+// signed distance (in pixels) to the custom outline: negative inside
+float polyDist(vec2 px, vec2 res) {
+  float d = 1e9;
+  bool inside = false;
+  for (int i = 0; i < ${MAX_PTS}; i++) {
+    if (float(i) >= uNPts) break;
+    vec2 a = uPts[i] * res;
+    vec2 b = (float(i + 1) >= uNPts) ? uPts[0] * res : uPts[i + 1] * res;
+    vec2 e = b - a, w = px - a;
+    vec2 q = w - e * clamp(dot(w, e) / max(dot(e, e), 1e-6), 0.0, 1.0);
+    d = min(d, dot(q, q));
+    if ((a.y > px.y) != (b.y > px.y) && px.x < (b.x - a.x) * (px.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return (inside ? -1.0 : 1.0) * sqrt(d);
+}
 float shapeMask(vec2 uv, vec2 res) {
   float m = 1.0;
+  if (uShape > 3.5) {
+    float d = polyDist(uv * res, res);
+    float f = uFeather * min(res.x, res.y);
+    return 1.0 - smoothstep(-0.8 - f, 0.8, d);
+  }
   if (uShape > 0.5 && uShape < 1.5) {
     float d = length((uv - 0.5) * 2.0);
     float w = fwidth(d) * 0.75 + 1e-4;
@@ -190,6 +231,8 @@ function makeMaterial(fx, shared) {
     uRot: { value: 0 },
     uFlip: { value: 0 },
     uTex: { value: null },
+    uPts: { value: Array.from({ length: MAX_PTS }, () => new THREE.Vector2()) },
+    uNPts: { value: 0 },
   };
   for (const p of fx.params) {
     if (p.type === 'color') uniforms['p_' + p.key] = { value: new THREE.Vector3() };
@@ -222,6 +265,60 @@ function setParamUniforms(material, fx, params) {
   }
 }
 
+// ---------------------------------------------------------------- checking user shaders
+// Compiles a custom shader once on the small preview renderer and returns
+// { ok, errors: [{ line, msg }] } with line numbers counted in the user's own code.
+const checkCache = new Map();
+function checkShader(def) {
+  const key = def.glsl + '|' + def.params.map((p) => p.type + p.key).join(',');
+  if (checkCache.has(key)) return checkCache.get(key);
+  const result = { ok: true, errors: (def.paramErrors || []).slice() };
+  let T;
+  try { T = thumbRenderer(32, 20); } catch (e) { return result; }
+  if (!/\bvec4\s+effect\s*\(/.test(def.glsl)) {
+    result.ok = false;
+    result.errors.push({ line: 0, msg: 'Your code needs a function: vec4 effect(vec2 uv, vec2 res, float t) { ... }' });
+  } else {
+    const material = makeMaterial(def, Object.assign({ uH: T.uH }, T.shared));
+    const scene = new THREE.Scene();
+    const mesh = new THREE.Mesh(QUAD, material);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    T.renderer.debug.onShaderError = (gl, program, vs, fs) => {
+      result.ok = false;
+      const src = (gl.getShaderSource(fs) || '').split('\n');
+      const mark = src.findIndex((l) => l.includes(USER_MARK)) + 1; // first user line, 0-based
+      const log = (gl.getShaderInfoLog(fs) || '') + '\n' + (gl.getProgramInfoLog(program) || '');
+      for (const raw of log.split('\n')) {
+        const m = raw.match(/ERROR:\s*\d+:(\d+):\s*(.*)/);
+        if (m) {
+          const line = +m[1] - mark; // three's line numbers start at 1
+          result.errors.push({ line: line >= 1 ? line : 0, msg: m[2].trim() });
+        } else if (raw.trim() && !/^\s*$/.test(raw) && !/warning/i.test(raw) && result.errors.length < 1) {
+          result.errors.push({ line: 0, msg: raw.trim() });
+        }
+      }
+      if (!result.errors.length) result.errors.push({ line: 0, msg: 'The shader did not compile.' });
+    };
+    try { T.renderer.render(scene, T.camera); } catch (e) { result.ok = false; result.errors.push({ line: 0, msg: String(e.message || e) }); }
+    T.renderer.debug.onShaderError = null;
+    material.dispose();
+  }
+  if (checkCache.size > 200) checkCache.clear();
+  checkCache.set(key, result);
+  return result;
+}
+
+// The effect to actually draw: user shaders with mistakes draw nothing.
+function resolveFx(effect) {
+  const fx = typeof effect === 'object' && effect ? effect : FX.get(effect);
+  if (fx.custom) {
+    if (!fx.check) fx.check = checkShader(fx);
+    if (!fx.check.ok) return BROKEN;
+  }
+  return fx;
+}
+
 // One quad: 4 corners with "quv" = position in the unit square (TL, TR, BR, BL).
 function makeQuadGeometry() {
   const g = new THREE.BufferGeometry();
@@ -246,6 +343,7 @@ class Engine {
       quality: 1,          // extra multiplier (phone uses less)
       maxSize: 2048,
       onCorners: null,
+      onPoints: null,
       onSelect: null,
       labels: true,
     }, opts);
@@ -326,6 +424,7 @@ class Engine {
 
   // ---------- public API ----------
   setProject(p) {
+    FX.setCustom(p.customEffects);
     if (this.failed) { this.project = p; return; }
     const prev = this.project;
     this.project = p;
@@ -426,7 +525,7 @@ class Engine {
   }
 
   disposeLayer(l) {
-    const fx = FX.get(l.effect);
+    const fx = l.fx;
     if (fx.dispose) try { fx.dispose(l.state); } catch (e) { /* ignore */ }
     this.scene.remove(l.mesh);
     l.material.dispose();
@@ -434,7 +533,7 @@ class Engine {
   }
 
   makeLayer(rt, effect, params) {
-    const fx = FX.get(effect);
+    const fx = resolveFx(effect);
     const material = makeMaterial(fx, Object.assign({ uH: rt.uH }, this.shared));
     const mesh = new THREE.Mesh(QUAD, material);
     mesh.frustumCulled = false;
@@ -487,7 +586,7 @@ class Engine {
     const effect = g.testPattern ? 'testcard' : s.effect;
     const params = g.testPattern ? {} : s.params;
     const top = rt.layers[rt.layers.length - 1];
-    if (!top || top.effect !== effect) {
+    if (!top || top.effect !== effect || top.fx !== resolveFx(effect)) {
       const l = this.makeLayer(rt, effect, params);
       if (!top || instant || !fade || g.testPattern || top.effect === 'testcard') {
         for (const old of rt.layers) this.disposeLayer(old);
@@ -505,12 +604,25 @@ class Engine {
     for (const l of rt.layers) {
       const u = l.material.uniforms;
       u.uShape.value = SHAPES[s.shape] || 0;
+      if (s.shape === 'custom') this.setPoints(l, this.pointsOf(s));
       u.uFeather.value = s.feather;
       u.uRot.value = (s.rotate || 0) / 90;
       u.uFlip.value = s.flip ? 1 : 0;
       if (l.blend !== s.blend) { blendFor(l.material, s.blend); l.blend = s.blend; }
     }
     this.layout(rt);
+  }
+
+  pointsOf(s) {
+    if (this.pointsOverride && this.pointsOverride.id === s.id) return this.pointsOverride.points;
+    return s.points || [];
+  }
+
+  setPoints(l, pts) {
+    const u = l.material.uniforms;
+    const n = Math.min(MAX_PTS, pts.length);
+    for (let i = 0; i < n; i++) u.uPts.value[i].set(pts[i][0], pts[i][1]);
+    u.uNPts.value = n;
   }
 
   cornersOf(s) {
@@ -690,7 +802,88 @@ class Engine {
           svg.appendChild(g);
         });
       }
+      if (s.shape === 'custom' && (sel || !this.editing)) this.drawPoints(s, pts, sel && this.editing && !s.locked, hr, sw);
     });
+  }
+
+  // Custom outline: a dotted line, plus small handles while editing.
+  drawPoints(s, quadPts, editable, hr, sw) {
+    const svg = this.svg;
+    const m = homography(quadPts);
+    if (!m) return;
+    const P = this.pointsOf(s).map(([u, v]) => applyH(m, u, v));
+    const outline = document.createElementNS(SVGNS, 'polygon');
+    outline.setAttribute('points', P.map((p) => p.join(',')).join(' '));
+    outline.setAttribute('fill', 'none');
+    outline.setAttribute('stroke', '#7cf7ff');
+    outline.setAttribute('stroke-width', Math.max(1, sw * 0.8));
+    outline.setAttribute('stroke-dasharray', `${sw * 2} ${sw * 2}`);
+    outline.style.pointerEvents = 'none';
+    svg.appendChild(outline);
+    if (!editable) return;
+    P.forEach((a, i) => {
+      const b = P[(i + 1) % P.length];
+      const edge = document.createElementNS(SVGNS, 'line');
+      edge.setAttribute('x1', a[0]); edge.setAttribute('y1', a[1]);
+      edge.setAttribute('x2', b[0]); edge.setAttribute('y2', b[1]);
+      edge.setAttribute('stroke', 'transparent');
+      edge.setAttribute('stroke-width', hr * 1.6);
+      edge.dataset.role = 'pedge';
+      edge.dataset.id = s.id;
+      edge.dataset.index = i;
+      edge.style.cursor = 'copy';
+      svg.appendChild(edge);
+    });
+    const r = hr * 0.6;
+    P.forEach((p, i) => {
+      const g = document.createElementNS(SVGNS, 'g');
+      g.dataset.role = 'point';
+      g.dataset.id = s.id;
+      g.dataset.index = i;
+      g.style.cursor = 'grab';
+      const hit = document.createElementNS(SVGNS, 'circle');
+      hit.setAttribute('cx', p[0]); hit.setAttribute('cy', p[1]); hit.setAttribute('r', r * 2.2);
+      hit.setAttribute('fill', 'transparent');
+      const d = document.createElementNS(SVGNS, 'rect');
+      d.setAttribute('x', p[0] - r); d.setAttribute('y', p[1] - r);
+      d.setAttribute('width', r * 2); d.setAttribute('height', r * 2);
+      d.setAttribute('transform', `rotate(45 ${p[0]} ${p[1]})`);
+      d.setAttribute('fill', this.selectedPoint === i ? '#7cf7ff' : 'rgba(0,0,0,0.6)');
+      d.setAttribute('stroke', '#7cf7ff');
+      d.setAttribute('stroke-width', sw);
+      g.append(hit, d);
+      svg.appendChild(g);
+    });
+  }
+
+  // stage position (0..1) -> position inside the shape (0..1)
+  toShape(s, pos) {
+    const W = this.size.w, H = this.size.h;
+    const m = homography(this.cornersOf(s).map(([x, y]) => [x * W, y * H]));
+    const inv = m && invert3(m);
+    if (!inv) return null;
+    const [u, v] = applyH(inv, pos[0] * W, pos[1] * H);
+    return [+clamp(u, 0, 1).toFixed(4), +clamp(v, 0, 1).toFixed(4)];
+  }
+
+  applyPoints(id, points, done) {
+    const s = this.project.surfaces.find((x) => x.id === id);
+    const rt = this.surfaces.get(id);
+    if (!s || !rt) return;
+    if (done) { s.points = points; this.pointsOverride = null; }
+    else this.pointsOverride = { id, points };
+    for (const l of rt.layers) this.setPoints(l, points);
+    this.drawOverlay();
+    if (!this.opts.onPoints) return;
+    if (done) { this.opts.onPoints(id, points, true); return; }
+    this.pendingPoints = { id, points };
+    if (!this.pointsRaf) {
+      this.pointsRaf = requestAnimationFrame(() => {
+        this.pointsRaf = 0;
+        const pp = this.pendingPoints;
+        if (pp) this.opts.onPoints(pp.id, pp.points, false);
+      });
+    }
   }
 
   // ---------- pointer editing ----------
@@ -706,7 +899,15 @@ class Engine {
       const t = e.target.closest('[data-role]');
       const role = t && t.dataset.role;
       const pos = toLocal(e);
-      if (role === 'handle') {
+      if (role === 'point') {
+        const id = t.dataset.id, index = +t.dataset.index;
+        const s = this.project.surfaces.find((x) => x.id === id);
+        if (!s) return;
+        this.selectedPoint = index;
+        this.drag = { type: 'point', id, index, orig: this.pointsOf(s).map((c) => c.slice()) };
+      } else if (role === 'pedge') {
+        return; // double-click adds a point
+      } else if (role === 'handle') {
         const id = t.dataset.id, corner = +t.dataset.corner;
         const s = this.project.surfaces.find((x) => x.id === id);
         if (!s) return;
@@ -732,6 +933,15 @@ class Engine {
       if (!this.drag) return;
       const d = this.drag;
       const pos = toLocal(e);
+      if (d.type === 'point') {
+        const s = this.project.surfaces.find((x) => x.id === d.id);
+        const q = s && this.toShape(s, pos);
+        if (!q) return;
+        const points = d.orig.map((c) => c.slice());
+        points[d.index] = q;
+        this.applyPoints(d.id, points, false);
+        return;
+      }
       const k = e.shiftKey ? 0.25 : 1;
       const dx = (pos[0] - d.start[0]) * k, dy = (pos[1] - d.start[1]) * k;
       let corners;
@@ -751,7 +961,12 @@ class Engine {
       const d = this.drag;
       this.drag = null;
       this.pendingCorners = null;
+      this.pendingPoints = null;
       try { svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      if (d.type === 'point') {
+        if (this.pointsOverride && this.pointsOverride.id === d.id) this.applyPoints(d.id, this.pointsOverride.points, true);
+        return;
+      }
       if (this.override && this.override.id === d.id) {
         const corners = this.override.corners;
         if (this.opts.onCorners) this.opts.onCorners(d.id, corners, true);
@@ -761,6 +976,28 @@ class Engine {
       }
     };
     svg.addEventListener('pointerup', end);
+    // double-click a line to add a point there, double-click a point to remove it
+    svg.addEventListener('dblclick', (e) => {
+      if (!this.editing || !this.project) return;
+      const t = e.target.closest('[data-role]');
+      if (!t || (t.dataset.role !== 'point' && t.dataset.role !== 'pedge')) return;
+      const s = this.project.surfaces.find((x) => x.id === t.dataset.id);
+      if (!s || s.locked) return;
+      const points = this.pointsOf(s).map((c) => c.slice());
+      const i = +t.dataset.index;
+      if (t.dataset.role === 'point') {
+        if (points.length <= 3) return;
+        points.splice(i, 1);
+      } else {
+        if (points.length >= MAX_PTS) return;
+        const q = this.toShape(s, toLocal(e));
+        if (!q) return;
+        points.splice(i + 1, 0, q);
+      }
+      this.selectedPoint = null;
+      this.applyPoints(s.id, points, true);
+      e.preventDefault();
+    });
     svg.addEventListener('pointercancel', end);
   }
 
@@ -841,9 +1078,10 @@ class Thumb {
   constructor(canvas, effect, params) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    // effect can be an id, or an effect object (the shader editor previews unsaved code)
     this.effect = effect;
-    this.fx = FX.get(effect);
-    this.params = FX.withDefaults(effect, params || {});
+    this.fx = resolveFx(effect);
+    this.setParams(params);
     this.state = {};
     this.time = Math.random() * 10;
   }
@@ -880,8 +1118,15 @@ class Thumb {
     } catch (e) { /* ignore */ }
     ctx.restore();
   }
+  setParams(params) {
+    const out = {};
+    for (const p of this.fx.params) out[p.key] = p.default;
+    Object.assign(out, params || {});
+    this.params = out;
+    if (this.material) setParamUniforms(this.material, this.fx, this.params);
+  }
   dispose() { if (this.material) this.material.dispose(); }
 }
 
-window.SLEngine = { Engine, Thumb, homography, pointInPoly, THREE };
+window.SLEngine = { Engine, Thumb, homography, pointInPoly, checkShader, resolveFx, THREE };
 window.dispatchEvent(new Event('slengine-ready'));
