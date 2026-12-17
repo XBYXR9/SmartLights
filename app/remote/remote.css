@@ -1,0 +1,47 @@
+body { user-select: none; -webkit-tap-highlight-color: transparent; padding-bottom: env(safe-area-inset-bottom); }
+header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; padding-top: max(10px, env(safe-area-inset-top)); background: var(--bg2); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+header img { width: 26px; height: 26px; border-radius: 6px; }
+header b { font-size: 16px; background: linear-gradient(90deg, #5fd4ff, #c77dff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.conn { margin-left: auto; font-size: 12px; color: var(--muted); }
+.conn.ok { color: var(--ok); }
+.conn.bad { color: var(--danger); }
+.quick { padding: 12px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.big-btn { grid-column: 1 / -1; padding: 16px; font-size: 18px; font-weight: 800; letter-spacing: .08em; border-radius: 12px; border: 1px solid #5c1f2c; background: #2a0f16; color: #ff8a9d; }
+.big-btn.on { background: var(--danger); color: #fff; box-shadow: 0 0 24px rgba(255,59,92,.6); }
+.mini { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.mini input { height: 32px; }
+.tabs { display: flex; gap: 4px; padding: 0 14px; position: sticky; top: 47px; background: var(--bg); z-index: 4; padding-bottom: 8px; }
+.tabs button { flex: 1; padding: 10px 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-weight: 600; }
+.tabs button.on { color: #fff; border-color: var(--accent); background: #16283a; }
+main { padding: 0 14px 30px; }
+.tab { display: flex; flex-direction: column; gap: 12px; }
+.scene-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.scene-grid button { padding: 22px 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); font-size: 15px; font-weight: 600; }
+.scene-grid button.on { border-color: #6aa7e8; background: linear-gradient(135deg, #1d4f73, #4a2a7a); box-shadow: 0 0 18px rgba(57,198,255,.25); }
+.card-row { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.btn.wide { width: 100%; padding: 12px; border-radius: 12px; }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.chips button { flex: none; padding: 8px 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--card); }
+.chips button.on { border-color: var(--accent); background: #16283a; color: #fff; }
+.fx-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.fx-list button { padding: 12px 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 12px; }
+.fx-list button.on { border-color: var(--accent); background: #16283a; color: #fff; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.panel h3 { margin: 0; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.params .row { min-height: 34px; }
+.params input[type=range] { height: 32px; }
+.toggles { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 13px; }
+.pill.on { background: #3a2f00; border-color: var(--yellow); color: #ffe27a; }
+.stage-box { background: #000; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+#stage { width: 100%; touch-action: none; }
+.corner-pick { display: flex; gap: 6px; }
+.corner-pick button { flex: 1; padding: 10px 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 13px; }
+.corner-pick button.on { border-color: var(--yellow); color: #ffe27a; background: #3a2f00; }
+.pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 8px; justify-content: center; }
+.pad button { height: 56px; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); font-size: 20px; }
+.pad button:active { background: #2b3243; }
+.pad .fine { font-size: 13px; color: var(--muted); }
+.center { text-align: center; }
+.pin-screen { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 50; text-align: center; padding: 20px; }
+.pin-screen input { font-size: 32px; text-align: center; letter-spacing: .3em; width: 200px; margin: 16px 0; padding: 10px; }

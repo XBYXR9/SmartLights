@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: file:; media-src 'self' blob: file: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SmartLights</title>
+  <link rel="icon" href="../assets/icon.png">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="control.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="../assets/icon.png" alt="">
+      <div>
+        <div class="brand-name">SmartLights</div>
+        <input id="show-name" class="show-name" spellcheck="false" title="Show name">
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="menu-wrap">
+        <button class="btn" id="btn-new" title="New show">New ▾</button>
+        <div class="menu" id="menu-new" hidden>
+          <button data-new="demo">Demo show (box with 2 faces)</button>
+          <button data-new="empty">Empty show</button>
+        </div>
+      </div>
+      <button class="btn" id="btn-open" title="Open a saved show (Ctrl+O)">Open</button>
+      <button class="btn" id="btn-save" title="Save show (Ctrl+S)">Save</button>
+      <button class="btn icon" id="btn-undo" title="Undo (Ctrl+Z)">↶</button>
+      <button class="btn icon" id="btn-redo" title="Redo (Ctrl+Y)">↷</button>
+    </div>
+
+    <div class="group output-group">
+      <select id="display-select" title="Which screen is the projector?"></select>
+      <button class="btn primary" id="btn-output">Open Projector</button>
+      <button class="btn" id="btn-fullscreen" title="Toggle projector fullscreen (F11)">⛶</button>
+    </div>
+
+    <div class="group sliders">
+      <label class="mini-slider" title="Master brightness">
+        <span>☀</span><input type="range" id="g-brightness" min="0" max="1" step="0.01">
+      </label>
+      <label class="mini-slider" title="Animation speed">
+        <span>⏩</span><input type="range" id="g-speed" min="0" max="3" step="0.05">
+      </label>
+    </div>
+
+    <div class="group right">
+      <button class="btn" id="btn-remote" title="Control from your phone">📱 Phone remote</button>
+      <button class="btn icon" id="btn-help" title="How to use">?</button>
+      <button class="btn blackout" id="btn-blackout" title="Blackout (B)">BLACKOUT</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- LEFT: surfaces + scenes + music -->
+    <aside class="panel left">
+      <section class="card">
+        <div class="card-head">
+          <h2>Shapes</h2>
+          <div class="add-btns">
+            <button class="btn small" data-add="quad" title="Add a 4-corner shape">+ Box</button>
+            <button class="btn small" data-add="ellipse" title="Add a circle / oval">+ Circle</button>
+            <button class="btn small" data-add="triangle" title="Add a triangle">+ Tri</button>
+          </div>
+        </div>
+        <ul id="surface-list" class="list"></ul>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Scenes</h2>
+          <button class="btn small" id="btn-scene-save" title="Save what is showing now as a scene">+ Save current</button>
+        </div>
+        <ul id="scene-list" class="list scenes"></ul>
+        <div class="row-inline">
+          <label class="check"><input type="checkbox" id="autoplay"> Auto-play scenes every</label>
+          <input type="number" id="autoplay-interval" min="2" max="3600" step="1" class="num"> s
+        </div>
+        <label class="row range">
+          <span class="lbl">Fade between looks <span class="val" id="crossfade-val"></span></span>
+          <input type="range" id="crossfade" min="0" max="4" step="0.1">
+        </label>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Music</h2>
+          <button class="btn small" id="btn-mic">🎤 Listen</button>
+        </div>
+        <select id="mic-select" title="Sound input"></select>
+        <div class="meter"><div id="mic-level"></div></div>
+        <label class="row range">
+          <span class="lbl">Sensitivity <span class="val" id="gain-val"></span></span>
+          <input type="range" id="audio-gain" min="0.2" max="5" step="0.1">
+        </label>
+        <p class="hint">Turn on "React to music" on a shape, or use the Music effects.</p>
+      </section>
+    </aside>
+
+    <!-- CENTER: stage -->
+    <section class="center">
+      <div class="stage-toolbar">
+        <div class="seg">
+          <button class="seg-btn" id="t-edit" title="Show corner handles in this preview">✥ Edit shapes</button>
+          <button class="seg-btn" id="t-outlines" title="Draw shape outlines on the projector">▭ Outlines on projector</button>
+          <button class="seg-btn" id="t-edit-output" title="Show corner handles on the projector so you can drag them right on your object">🎯 Edit on projector</button>
+          <button class="seg-btn" id="t-test" title="Numbered test pattern on every shape (T)">▦ Test pattern</button>
+        </div>
+        <div class="stage-info" id="stage-info"></div>
+      </div>
+      <div class="stage-wrap" id="stage-wrap">
+        <div class="stage" id="stage"></div>
+        <div class="empty-hint" id="empty-hint" hidden>
+          <p>No shapes yet.</p>
+          <button class="btn primary" data-add="quad">+ Add your first shape</button>
+        </div>
+      </div>
+      <div class="statusbar">
+        <span>Drag the <b class="y">yellow corners</b> onto the corners of your real object.
+          <kbd>Shift</kbd> = fine move · <kbd>Alt</kbd> = no snapping · <kbd>Arrows</kbd> = nudge · <kbd>Tab</kbd> = next corner · <kbd>1-9</kbd> = scenes</span>
+        <span id="status-right"></span>
+      </div>
+    </section>
+
+    <!-- RIGHT: inspector -->
+    <aside class="panel right" id="inspector"></aside>
+  </main>
+
+  <!-- Phone remote dialog -->
+  <dialog id="dlg-remote" class="dialog">
+    <form method="dialog" class="dlg-head"><h2>📱 Phone remote</h2><button class="btn icon">✕</button></form>
+    <div id="remote-body"></div>
+  </dialog>
+
+  <!-- Help dialog -->
+  <dialog id="dlg-help" class="dialog wide">
+    <form method="dialog" class="dlg-head"><h2>How to use SmartLights</h2><button class="btn icon">✕</button></form>
+    <div class="help">
+      <ol>
+        <li><b>Plug in your projector</b> (HDMI) and point it at your object: an AC unit, a dresser, a house, anything.</li>
+        <li>Pick the projector in the screen menu at the top and press <b>Open Projector</b>. It goes fullscreen on that screen.</li>
+        <li>Turn on <b>🎯 Edit on projector</b>. Now you see the shapes and their yellow corners right on your object.</li>
+        <li>Drag each <b>yellow corner</b> until it sits exactly on a real corner of the object. Use one shape per flat face (for example "Top" and "Front").</li>
+        <li>Click a shape and choose an <b>effect</b> on the right: neon grid, fireplace, snow, Christmas lights, and many more. Tweak colors and speed.</li>
+        <li>Save looks as <b>Scenes</b> and switch between them with one click (or keys 1-9). Turn on <b>Auto-play</b> for a hands-free show.</li>
+        <li>Press <b>📱 Phone remote</b>, turn it on and scan the QR code to control everything from your phone.</li>
+        <li>Turn off "Edit on projector" when you're done, and enjoy. <b>Save</b> your show so you can open it again next time.</li>
+      </ol>
+      <p class="hint">Tips: a darker room looks way better. Circle and triangle shapes are good for wreaths and trees. "Soft edges" blends a shape into the wall. "React to music" makes a shape pulse with sound.</p>
+      <p class="hint">SmartLights is free and open source. No account and no subscription, forever.</p>
+    </div>
+  </dialog>
+
+  <div id="toasts"></div>
+
+  <script src="../shared/effects.js"></script>
+  <script src="../shared/store.js"></script>
+  <script src="../shared/engine.js"></script>
+  <script src="../shared/bridge.js"></script>
+  <script src="../shared/ui.js"></script>
+  <script src="control.js"></script>
+</body>
+</html>

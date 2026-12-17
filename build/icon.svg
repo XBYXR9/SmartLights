@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#151a2b"/><stop offset="1" stop-color="#07080d"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#39c6ff" stop-opacity="0.55"/><stop offset="1" stop-color="#b04bff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5fe1ff"/><stop offset="1" stop-color="#c77dff"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="220" fill="url(#bg)"/>
+  <!-- projector beam -->
+  <path d="M170 560 L520 300 L520 820 Z" fill="url(#beam)" opacity="0.8"/>
+  <circle cx="170" cy="560" r="46" fill="#39c6ff" filter="url(#glow)"/>
+  <!-- mapped box: top face + front face with grid -->
+  <g fill="none" stroke="url(#neon)" stroke-width="16" stroke-linejoin="round" filter="url(#glow)">
+    <path d="M470 360 L830 360 L870 470 L430 470 Z"/>
+    <path d="M430 470 L870 470 L870 800 L430 800 Z"/>
+  </g>
+  <g fill="none" stroke="url(#neon)" stroke-width="7" opacity="0.9">
+    <path d="M540 470 V800 M650 470 V800 M760 470 V800 M430 580 H870 M430 690 H870"/>
+    <path d="M560 360 L540 470 M650 360 L650 470 M740 360 L760 470 M450 415 H850"/>
+  </g>
+</svg>
