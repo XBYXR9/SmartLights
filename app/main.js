@@ -10,7 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { createStore, demoProject, normalizeProject, nextSceneId } = require('./shared/store');
-const { createRemoteServer } = require('./server');
+const { createRemoteServer, makePin, validPin } = require('./server');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -55,11 +55,13 @@ function loadSettings() {
   settings = Object.assign({
     remoteEnabled: false,
     remotePort: 8737,
-    remotePin: String(Math.floor(1000 + Math.random() * 9000)),
+    remotePin: makePin(),
     outputDisplayId: null,
     lastProjectPath: null,
     softwareGL: false,
   }, loadJSON(SETTINGS()) || {});
+  // older versions used a short 4-digit PIN: replace it with a long one
+  if (!validPin(settings.remotePin)) settings.remotePin = makePin();
   saveSettings();
 }
 
@@ -278,7 +280,7 @@ async function remoteInfo() {
 }
 async function setRemote(opts = {}) {
   if (opts.port) settings.remotePort = Math.max(1024, Math.min(65535, opts.port | 0));
-  if (opts.newPin) settings.remotePin = String(Math.floor(1000 + Math.random() * 9000));
+  if (opts.newPin) settings.remotePin = makePin();
   if (opts.enabled !== undefined) settings.remoteEnabled = !!opts.enabled;
   saveSettings();
   if (remote) { await remote.stop(); remote = null; }

@@ -26,7 +26,7 @@
     $('#pin').focus();
   }
   $('#pin-go').addEventListener('click', () => {
-    pin = $('#pin').value.trim();
+    pin = $('#pin').value.replace(/\D/g, '');
     localStorage.setItem('sl.pin', pin);
     $('#pin-screen').hidden = true;
     connect();
@@ -39,13 +39,16 @@
     setConn('connecting…');
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?pin=${encodeURIComponent(pin)}`);
     let badPin = false;
+    let lockedFor = 0;
     ws.onopen = () => { retry = 500; };
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.type === 'state') { setConn('● connected', 'ok'); onState(m.state); }
       if (m.type === 'error' && m.error === 'bad-pin') badPin = true;
+      if (m.type === 'error' && m.error === 'locked') lockedFor = m.retryIn || 60;
     };
     ws.onclose = (e) => {
+      if (lockedFor || e.code === 4002) { const secs = lockedFor || 60; setConn('locked', 'bad'); askPin(`Too many wrong PINs. Wait ${secs > 90 ? Math.ceil(secs / 60) + ' minutes' : secs + ' seconds'}, then try again.`); return; }
       if (badPin || e.code === 4001) { setConn('wrong PIN', 'bad'); localStorage.removeItem('sl.pin'); askPin('That PIN didn\'t work. Check the number on the computer.'); return; }
       setConn('reconnecting…', 'bad');
       setTimeout(connect, retry);

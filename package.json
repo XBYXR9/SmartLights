@@ -82,7 +82,8 @@
       ],
       "category": "AudioVideo",
       "icon": "build/icon.png",
-      "artifactName": "SmartLights-${version}-${arch}.${ext}"
+      "artifactName": "SmartLights-${version}-${arch}.${ext}",
+      "maintainer": "YXR9 <XBYXR9@users.noreply.github.com>"
     },
     "publish": [
       {
@@ -93,6 +94,13 @@
     ],
     "portable": {
       "artifactName": "SmartLights-${version}-portable.${ext}"
+    }
+  },
+  "overrides": {
+    "tar": "^8.1.9",
+    "minimatch@>=7.0.0 <11.0.8": "^11.0.15",
+    "app-builder-lib": {
+      "semver": "^7.8.6"
     }
   }
 }

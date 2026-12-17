@@ -20,7 +20,7 @@
 - **Shapes:** box, circle, triangle, rounded or any custom outline, with soft edges, opacity, blend modes, rotate and mirror.
 - **Scenes:** save a look and switch with one click (or keys 1-9), with smooth crossfades. **Auto-play** cycles scenes for a hands-free show.
 - **Music reactive:** listens to your mic. Shapes can pulse to the beat, and there are equalizer and sound effects.
-- **📱 Phone remote:** scan a QR code and control everything from your phone on the same Wi-Fi: scenes, effects, colors, blackout, even dragging corners. Protected by a PIN.
+- **📱 Phone remote:** scan a QR code and control everything from your phone on the same Wi-Fi: scenes, effects, colors, blackout, even dragging corners. Protected by an 8-digit PIN, with a lockout after 5 wrong guesses.
 - **Edit right on the projector:** turn on "Edit on projector" and drag the corners while looking at your actual object.
 - **Test pattern** with numbered corners for quick calibration, plus **blackout**, master brightness, global speed, **undo/redo**, and save/open show files.
 - Works on **Windows, macOS and Linux**. There's also a **web version** that runs in the browser.

@@ -1,11 +1,14 @@
 /*
  * SmartLights phone remote server.
  * Serves the remote web page on the local network and keeps phones in sync
- * with a WebSocket. Every connection must know the 4-digit PIN.
+ * with a WebSocket. Every connection must know the 8-digit PIN.
+ * Wrong guesses are limited: an address is locked out after a few misses,
+ * and there is also a limit for all addresses together.
  */
 'use strict';
 
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -31,6 +34,65 @@ const REMOTE_ACTIONS = new Set([
   'surfaces:applyLook', 'global:update', 'scene:save', 'scene:apply', 'scene:rename', 'scene:remove', 'scene:move', 'undo', 'redo',
 ]);
 
+// ---------- PIN ----------
+const PIN_DIGITS = 8;
+function makePin() {
+  let p = '';
+  for (let i = 0; i < PIN_DIGITS; i++) p += crypto.randomInt(0, 10);
+  return p;
+}
+function validPin(p) { return typeof p === 'string' && new RegExp(`^\\d{${PIN_DIGITS}}$`).test(p); }
+function samePin(a, b) {
+  const x = crypto.createHash('sha256').update(String(a)).digest();
+  const y = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(x, y);
+}
+
+// Limits wrong PIN guesses.
+//  - per address: 5 misses, then locked for 1 minute, doubling each time (up to 1 hour)
+//  - all addresses together: more than 30 misses in 10 minutes locks everyone out for 10 minutes
+function createGuard(opts = {}) {
+  const PER_IP = opts.perIp || 5;
+  const BASE_LOCK = opts.baseLock || 60 * 1000;
+  const MAX_LOCK = 60 * 60 * 1000;
+  const GLOBAL_MAX = opts.globalMax || 30;
+  const GLOBAL_WINDOW = 10 * 60 * 1000;
+  const now = opts.now || Date.now;
+  const ips = new Map(); // ip -> { misses, lockedUntil, lockouts }
+  let globalMisses = [];
+  let globalLockedUntil = 0;
+
+  function entry(ip) {
+    let e = ips.get(ip);
+    if (!e) { e = { misses: 0, lockedUntil: 0, lockouts: 0 }; ips.set(ip, e); }
+    return e;
+  }
+  return {
+    // milliseconds until this address may try again (0 = may try now)
+    waitFor(ip) {
+      const t = now();
+      const e = ips.get(ip);
+      return Math.max(0, (e ? e.lockedUntil : 0) - t, globalLockedUntil - t);
+    },
+    fail(ip) {
+      const t = now();
+      const e = entry(ip);
+      e.misses++;
+      if (e.misses >= PER_IP) {
+        e.lockedUntil = t + Math.min(MAX_LOCK, BASE_LOCK * 2 ** e.lockouts);
+        e.lockouts++;
+        e.misses = 0;
+      }
+      globalMisses = globalMisses.filter((x) => t - x < GLOBAL_WINDOW);
+      globalMisses.push(t);
+      if (globalMisses.length > GLOBAL_MAX) { globalLockedUntil = t + GLOBAL_WINDOW; globalMisses = []; }
+      if (ips.size > 5000) ips.clear(); // don't grow forever
+    },
+    succeed(ip) { ips.delete(ip); },
+    reset() { ips.clear(); globalMisses = []; globalLockedUntil = 0; },
+  };
+}
+
 function lanAddresses() {
   const out = [];
   const ifs = os.networkInterfaces();
@@ -46,6 +108,7 @@ function lanAddresses() {
 }
 
 function createRemoteServer({ root, store, pin, onClients }) {
+  const guard = createGuard();
   let server = null;
   let wss = null;
   let port = null;
@@ -55,7 +118,8 @@ function createRemoteServer({ root, store, pin, onClients }) {
   function serveFile(req, res) {
     let url;
     try { url = new URL(req.url, 'http://x'); } catch (e) { res.writeHead(400); return res.end(); }
-    let rel = decodeURIComponent(url.pathname);
+    let rel;
+    try { rel = decodeURIComponent(url.pathname); } catch (e) { res.writeHead(400); return res.end('Bad request'); }
     if (rel === '/' || rel === '/index.html') rel = '/remote/index.html';
     const file = path.normalize(path.join(root, rel));
     const top = path.relative(root, file).split(path.sep)[0];
@@ -80,9 +144,22 @@ function createRemoteServer({ root, store, pin, onClients }) {
         server = http.createServer(serveFile);
         wss = new WebSocketServer({ server, path: '/ws', maxPayload: 256 * 1024 });
         wss.on('connection', (ws, req) => {
-          let ok = false;
-          try { ok = new URL(req.url, 'http://x').searchParams.get('pin') === String(pin); } catch (e) { ok = false; }
-          if (!ok) { send(ws, { type: 'error', error: 'bad-pin' }); ws.close(4001, 'Wrong PIN'); return; }
+          const ip = req.socket.remoteAddress || '?';
+          const wait = guard.waitFor(ip);
+          if (wait > 0) {
+            send(ws, { type: 'error', error: 'locked', retryIn: Math.ceil(wait / 1000) });
+            ws.close(4002, 'Too many wrong PINs');
+            return;
+          }
+          let given = '';
+          try { given = new URL(req.url, 'http://x').searchParams.get('pin') || ''; } catch (e) { given = ''; }
+          if (!samePin(given, pin)) {
+            guard.fail(ip);
+            send(ws, { type: 'error', error: 'bad-pin' });
+            ws.close(4001, 'Wrong PIN');
+            return;
+          }
+          guard.succeed(ip);
           send(ws, { type: 'state', state: store.state });
           ws.on('message', (raw) => {
             let m;
@@ -131,4 +208,4 @@ function createRemoteServer({ root, store, pin, onClients }) {
   };
 }
 
-module.exports = { createRemoteServer, lanAddresses };
+module.exports = { createRemoteServer, lanAddresses, makePin, validPin, createGuard, PIN_DIGITS };

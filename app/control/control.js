@@ -693,7 +693,7 @@
         h('div', null,
           h('p', null, 'Scan with your phone camera. Your phone must be on the ', h('b', null, 'same Wi-Fi'), ' as this computer.'),
           h('div', { class: 'hint' }, 'PIN'),
-          h('div', { class: 'pin' }, r.pin),
+          h('div', { class: 'pin' }, String(r.pin).replace(/(\d{4})(?=\d)/g, '$1 ')),
           h('div', { class: 'hint' }, `${r.clients || 0} phone${r.clients === 1 ? '' : 's'} connected`))));
       const urls = h('div', { class: 'remote-urls' }, h('div', { class: 'hint' }, 'Or type this address in the phone browser:'), ...(r.urls || []).map((u) => h('code', null, u)));
       if (!r.urls || !r.urls.length) urls.appendChild(h('p', { class: 'hint' }, 'No network found. Connect this computer to Wi-Fi.'));
